@@ -1,7 +1,7 @@
 //! PowerShell generation. Static text lives in scripts/*.ps1; only validated,
 //! quoted values are interpolated here. Output is pinned byte-for-byte by
 //! tests/parity.rs against the original JavaScript generators.
-use crate::catalog::{all_power_settings, network_keywords, wifi_keywords, CATALOG};
+use crate::catalog::{all_power_settings, network_keywords, service_names, wifi_keywords, CATALOG};
 use crate::js::{array, get, get_str, is_integer, js_len, js_string, number_string};
 use crate::ops::{
     allowed_operation, default_definitions, is_guid, is_intel_wifi_id, valid_service_value,
@@ -66,10 +66,7 @@ pub fn capabilities_script() -> String {
             &quoted_list(&network_keywords()),
         )
         .replace("__RANKLY_WIFI_KEYWORDS__", &quoted_list(&wifi_keywords()))
-        .replace(
-            "__RANKLY_LEAN_SERVICES__",
-            &quoted_list(&CATALOG.lean_services),
-        )
+        .replace("__RANKLY_SERVICES__", &quoted_list(&service_names()))
         .replace("__RANKLY_KEYBOARD_READS__", &keyboard)
         .replace("__RANKLY_POWER_READ_PRELUDE__", POWER_READ)
         .replace("__RANKLY_SECURITY_READ_PRELUDE__", SECURITY_READ)
@@ -143,6 +140,7 @@ pub fn build_read_script(operations: &[Value]) -> Result<String, String> {
                 format!("$key=Get-Item -LiteralPath {p} -ErrorAction SilentlyContinue; if ($null -ne $key -and $key.GetValueNames() -contains {n}) {{ @{{type='registry';path={p};name={n};exists=$true;value=$key.GetValue({n},$null,[Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames);kind=$key.GetValueKind({n}).ToString()}} }} else {{ @{{type='registry';path={p};name={n};exists=$false}} }}")
             }
             Some("nvidia-setting") => return Err("NVIDIA settings are read through the driver, not PowerShell.".into()),
+            Some("refresh-rate") => return Err("Refresh rates are read through Windows, not PowerShell.".into()),
             _ => return Err("Unknown setting type.".into()),
         };
         statements.push(s);
@@ -192,7 +190,7 @@ fn wifi_write_script(o: &Value) -> Result<String, String> {
 fn service_write_script(o: &Value) -> Result<String, String> {
     let name = get_str(o, "name").unwrap_or_default();
     let v = get(o, "value");
-    if !CATALOG.lean_services.iter().any(|s| s == name) || !valid_service_value(v) {
+    if !service_names().iter().any(|s| s == name) || !valid_service_value(v) {
         return Err("Unsupported service snapshot.".into());
     }
     let v = v.unwrap();
@@ -320,9 +318,9 @@ pub fn build_write_script(operations: &[Value]) -> Result<String, String> {
         if !allowed_operation(o, &defs) {
             return Err("Setting is not in the tweak allowlist.".into());
         }
-        // Validated here with the rest of the batch; written through the NVIDIA
-        // driver by the adapter, so no PowerShell is generated.
-        if ty == Some("nvidia-setting") {
+        // Validated here with the rest of the batch; the adapter writes these
+        // through the NVIDIA driver or Windows itself, not PowerShell.
+        if matches!(ty, Some("nvidia-setting" | "refresh-rate")) {
             continue;
         }
         let part = match ty {

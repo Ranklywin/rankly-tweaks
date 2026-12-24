@@ -1,12 +1,13 @@
 //! NVIDIA driver, MPO, and hybrid-CPU controls: support checks, exact values,
 //! backup validation, and full apply/restore cycles against in-memory systems.
 use rankly_tweaks_lib::catalog::{validate_recovery_ids, validate_tweak_ids, Tweak, CATALOG};
+use rankly_tweaks_lib::display::Monitors;
 use rankly_tweaks_lib::engine::{Adapter, Engine};
 use rankly_tweaks_lib::js::deep_eq;
 use rankly_tweaks_lib::nvapi::{Drs, Snapshot};
 use rankly_tweaks_lib::ops::*;
-use rankly_tweaks_lib::system::{read_operations_with, write_operations_with};
-use rankly_tweaks_lib::win::{efficiency_classes, gsync_frame_cap};
+use rankly_tweaks_lib::system::{read_operations_with, write_operations_with, Purpose};
+use rankly_tweaks_lib::win::{efficiency_classes, gsync_frame_cap, highest_refresh_rate};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -17,6 +18,14 @@ const POWER_MODE: u32 = 0x1057_EB71;
 const VSYNC: u32 = 0x00A8_79CF;
 const LIMITER: u32 = 0x1083_5002;
 const VSYNC_ON: u32 = 0x4781_4940;
+const REFRESH_OVERRIDE: u32 = 0x0064_B541;
+const EPP: &str = "36687f9e-e3a5-4dbf-b1dc-15eb381c6863";
+const EPP_PCORE: &str = "36687f9e-e3a5-4dbf-b1dc-15eb381c6864";
+const MAX_STATE: &str = "bc5038f7-23e0-4960-96da-33abaf5935ec";
+const MAX_STATE_PCORE: &str = "bc5038f7-23e0-4960-96da-33abaf5935ed";
+const BOOST: &str = "be337238-0d82-4146-a960-4f3749d470c7";
+const PCIE: &str = "501a4d13-42af-4429-9fd1-a8218c268e20";
+const ASPM: &str = "ee12f906-d277-404b-b6da-e5fa1a576df5";
 const CPU: &str = "54533251-82be-4824-96c1-47b60b740d00";
 const SCHED: &str = "93b8b6dc-0698-4d1c-9ee4-0644e900c85d";
 const SCHEME: &str = "381b4222-f694-41f0-9685-ff5bb260df2e";
@@ -281,7 +290,7 @@ fn mixed_batches_split_between_powershell_and_the_driver_in_order() {
         json!({"type":"nvidia-setting","setting":PRERENDER,"value":1}),
     ];
     let run = m.runner();
-    let read = read_operations_with(&run, &m.driver, &ops).unwrap();
+    let read = read_operations_with(&run, &m.driver, &Monitors, &ops).unwrap();
     assert_eq!(
         read[0],
         json!({"type":"nvidia-setting","setting":POWER_MODE,"exists":true,"value":2})
@@ -295,15 +304,22 @@ fn mixed_batches_split_between_powershell_and_the_driver_in_order() {
     assert_eq!(scripts.len(), 1);
     assert!(!scripts[0].contains("nvidia"));
     let after = materialize_operations(&ops, read.as_array().unwrap()).unwrap();
-    write_operations_with(&run, &m.driver, &after).unwrap();
+    write_operations_with(&run, &m.driver, &Monitors, &after, Purpose::Apply).unwrap();
     assert_eq!(m.driver.0.lock().unwrap().get(&PRERENDER), Some(&1));
     // Restoring "no user value" removes the setting so the driver default applies.
-    write_operations_with(&run, &m.driver, read.as_array().unwrap()).unwrap();
+    write_operations_with(
+        &run,
+        &m.driver,
+        &Monitors,
+        read.as_array().unwrap(),
+        Purpose::Apply,
+    )
+    .unwrap();
     assert_eq!(m.driver.0.lock().unwrap().get(&PRERENDER), None);
     assert_eq!(m.driver.0.lock().unwrap().get(&POWER_MODE), Some(&2));
     // Invalid NVIDIA values never reach the driver.
     let bad = vec![json!({"type":"nvidia-setting","setting":PRERENDER,"value":"1; evil"})];
-    assert!(write_operations_with(&run, &m.driver, &bad).is_err());
+    assert!(write_operations_with(&run, &m.driver, &Monitors, &bad, Purpose::Apply).is_err());
 }
 
 struct EngineAdapter {
@@ -316,6 +332,7 @@ impl Adapter for EngineAdapter {
         read_operations_with(
             &|_: &str, _| Err("no PowerShell expected".into()),
             &self.driver,
+            &Monitors,
             ops,
         )
     }
@@ -323,7 +340,9 @@ impl Adapter for EngineAdapter {
         write_operations_with(
             &|_: &str, _| Err("no PowerShell expected".into()),
             &self.driver,
+            &Monitors,
             ops,
+            Purpose::Apply,
         )
     }
     fn resolve(&self, selected: &[Tweak]) -> Result<Vec<Value>, String> {
@@ -373,4 +392,190 @@ fn nvidia_controls_apply_verify_and_restore_through_the_engine() {
         &json!({"type":"nvidia-setting","setting":VSYNC,"exists":true,"value":0x6092_5292u32})
     ));
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// A fixed-refresh display on the NVIDIA GPU, as the refresh-rate control needs.
+fn fixed(max_refresh: Value) -> Value {
+    json!({"available": true, "display": true, "vrrPossible": false, "vrrOn": false, "maxRefresh": max_refresh})
+}
+
+#[test]
+fn refresh_rate_control_writes_the_documented_value_only_where_it_helps() {
+    let t = tweak("nvidia-refresh-rate");
+    assert!(t.admin);
+    let ctx = context(fixed(json!(240)));
+    assert_eq!(unavailable_reason(&t, &ctx).unwrap(), "");
+    assert_eq!(
+        operations_for(std::slice::from_ref(&t), &ctx).unwrap(),
+        vec![json!({"type":"nvidia-setting","setting":REFRESH_OVERRIDE,"value":1})]
+    );
+    let reason = |nvidia: Value| unavailable_reason(&t, &context(nvidia)).unwrap();
+    assert_eq!(
+        reason(json!({"available": false})),
+        "No NVIDIA graphics driver detected"
+    );
+    // A laptop panel on integrated graphics: the NVIDIA driver cannot override it.
+    assert_eq!(
+        reason(json!({"available": true, "display": false, "maxRefresh": 240})),
+        "Main display is not connected to the NVIDIA GPU"
+    );
+    // With G-SYNC on the driver already picks the highest rate (NVIDIA disables the option).
+    let mut gsync = fixed(json!(240));
+    gsync["vrrOn"] = json!(true);
+    assert_eq!(
+        reason(gsync),
+        "G-SYNC already uses your highest refresh rate"
+    );
+    assert_eq!(
+        reason(fixed(json!(60))),
+        "Main display has no refresh rate above 60 Hz"
+    );
+    assert_eq!(
+        reason(fixed(Value::Null)),
+        "Display refresh rates could not be read"
+    );
+    assert_eq!(reason(fixed(json!(75))), "");
+}
+
+#[test]
+fn highest_refresh_rate_uses_progressive_modes_at_the_current_resolution() {
+    let modes = [
+        (1920, 1080, 60, false),
+        (1920, 1080, 144, false),
+        (1920, 1080, 240, false),
+        (1920, 1080, 300, true),
+        (1280, 720, 360, false),
+        (1920, 1080, 1, false),
+    ];
+    assert_eq!(highest_refresh_rate((1920, 1080), modes), Some(240));
+    assert_eq!(highest_refresh_rate((2560, 1440), modes), None);
+    assert_eq!(highest_refresh_rate((1920, 1080), []), None);
+}
+
+#[test]
+fn refresh_rate_control_applies_and_restores_the_driver_default() {
+    let dir = std::env::temp_dir().join(format!("rankly-refresh-{}", uuid::Uuid::new_v4()));
+    let driver = FakeDriver::default();
+    let engine = Engine::new(
+        &dir,
+        Box::new(EngineAdapter {
+            driver: driver.clone(),
+            context: context(fixed(json!(165))),
+        }),
+    );
+    let entry = engine.apply(&json!(["nvidia-refresh-rate"])).unwrap();
+    assert_eq!(entry["status"], "applied");
+    assert_eq!(driver.0.lock().unwrap().get(&REFRESH_OVERRIDE), Some(&1));
+    assert_eq!(
+        engine.apply(&json!(["nvidia-refresh-rate"])).unwrap(),
+        json!({"unchanged": true})
+    );
+    // The setting had no user value, so restoring removes it: application-controlled again.
+    engine.restore(entry["id"].as_str().unwrap()).unwrap();
+    assert!(driver.0.lock().unwrap().is_empty());
+    let journal: Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("recovery.json")).unwrap()).unwrap();
+    let t = tweak("nvidia-refresh-rate");
+    validate_backup_operations(&journal[0], std::slice::from_ref(&t)).unwrap();
+    let mut other_value = journal[0].clone();
+    other_value["after"][0]["value"] = json!(0x0000_0FF0);
+    assert_eq!(
+        validate_backup_operations(&other_value, &[t]).unwrap_err(),
+        "The NVIDIA backup contains an unexpected change."
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+fn power_context(hybrid: bool, settings: &[(&str, &str, u32)]) -> Value {
+    let values: Vec<Value> = settings
+        .iter()
+        .map(|(subgroup, setting, value)| {
+            json!({"scheme": SCHEME, "subgroup": subgroup, "setting": setting, "value": value, "available": true})
+        })
+        .collect();
+    json!({"build": 26100, "admin": true, "scheme": SCHEME, "hybrid": hybrid, "powerValues": values})
+}
+
+/// Balanced-plan values as read on a Windows PC, including the P-core settings.
+const BALANCED: [(&str, &str, u32); 6] = [
+    (CPU, BOOST, 2),
+    (CPU, EPP, 33),
+    (CPU, MAX_STATE, 100),
+    (PCIE, ASPM, 1),
+    (CPU, EPP_PCORE, 33),
+    (CPU, MAX_STATE_PCORE, 100),
+];
+
+fn power(subgroup: &str, setting: &str, value: u32) -> Value {
+    json!({"type":"power-setting","scheme":SCHEME,"subgroup":subgroup,"setting":setting,"value":value})
+}
+
+#[test]
+fn performance_power_reaches_p_cores_only_on_hybrid_cpus() {
+    let t = tweak("performance-power");
+    let shared = vec![
+        power(CPU, BOOST, 2),
+        power(CPU, EPP, 0),
+        power(CPU, MAX_STATE, 100),
+        power(PCIE, ASPM, 0),
+    ];
+    // Other CPUs keep the original four settings even though Windows lists the P-core ones.
+    assert_eq!(
+        operations_for(std::slice::from_ref(&t), &power_context(false, &BALANCED)).unwrap(),
+        shared
+    );
+    let mut hybrid = shared.clone();
+    hybrid.push(power(CPU, EPP_PCORE, 0));
+    hybrid.push(power(CPU, MAX_STATE_PCORE, 100));
+    assert_eq!(
+        operations_for(std::slice::from_ref(&t), &power_context(true, &BALANCED)).unwrap(),
+        hybrid
+    );
+    // A plan that does not expose the P-core settings still gets the shared ones.
+    assert_eq!(
+        operations_for(
+            std::slice::from_ref(&t),
+            &power_context(true, &BALANCED[..4])
+        )
+        .unwrap(),
+        shared
+    );
+    assert_eq!(
+        unavailable_reason(&t, &power_context(true, &BALANCED)).unwrap(),
+        ""
+    );
+}
+
+#[test]
+fn performance_power_backups_with_and_without_p_core_settings_validate() {
+    let t = tweak("performance-power");
+    let entry = |ops: Vec<Value>, before: &[u32]| {
+        let originals: Vec<Value> = ops
+            .iter()
+            .zip(before)
+            .map(|(o, value)| {
+                let mut original = o.clone();
+                original["value"] = json!(value);
+                original
+            })
+            .collect();
+        json!({"before": originals, "after": ops})
+    };
+    // A backup made before the P-core settings existed has four settings.
+    let old = operations_for(std::slice::from_ref(&t), &power_context(false, &BALANCED)).unwrap();
+    validate_backup_operations(&entry(old, &[2, 33, 100, 1]), std::slice::from_ref(&t)).unwrap();
+    let new = operations_for(std::slice::from_ref(&t), &power_context(true, &BALANCED)).unwrap();
+    assert_eq!(new.len(), 6);
+    validate_backup_operations(
+        &entry(new, &[2, 33, 100, 1, 33, 100]),
+        std::slice::from_ref(&t),
+    )
+    .unwrap();
+    // Only the two listed P-core settings were added, not their neighbours.
+    let other = "36687f9e-e3a5-4dbf-b1dc-15eb381c6865";
+    let foreign = json!({"before": [power(CPU, other, 33)], "after": [power(CPU, other, 0)]});
+    assert_eq!(
+        validate_backup_operations(&foreign, &[t]).unwrap_err(),
+        "The backup does not match its original tweak definitions."
+    );
 }

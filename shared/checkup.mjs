@@ -41,8 +41,8 @@ function refreshFinding(displays) {
   if(slow.length) {
     const {d,label:name}=slow.find(s=>s.d.primary)||slow[0];
     return {id:'refresh-rate',state:'warn',icon:'Monitor',title:`${name} is running at ${d.hz} Hz`,
-      detail:`It supports ${d.maxHz} Hz at ${d.width}×${d.height}. Choosing ${d.maxHz} Hz cuts the time between frames from ${(1000/d.hz).toFixed(1)} ms to ${(1000/d.maxHz).toFixed(1)} ms, so motion looks smoother and responds sooner. Windows asks you to keep the new rate and switches back on its own if the screen goes blank.${slow.length>1?` ${slow.length-1} other display${slow.length>2?'s are':' is'} also below its highest rate.`:''}`,
-      guide:'refresh-rate',action:'Open display settings'};
+      detail:`It supports ${d.maxHz} Hz at ${d.width}×${d.height}. Choosing ${d.maxHz} Hz cuts the time between frames from ${(1000/d.hz).toFixed(1)} ms to ${(1000/d.maxHz).toFixed(1)} ms, so motion looks smoother and responds sooner. You confirm the new rate first, and it switches back on its own if the screen goes blank.${slow.length>1?` ${slow.length-1} other display${slow.length>2?'s are':' is'} also below its highest rate.`:''}`,
+      guide:'refresh-rate',action:'Open display settings',...(d.primary?{tweak:'monitor-refresh-rate',tweakAction:`Use ${d.maxHz} Hz`}:{})};
   }
   const main=usable.find(d=>d.primary)||usable[0];
   return {id:'refresh-rate',state:'ok',icon:'Monitor',title:`Displays at their highest refresh rate`,

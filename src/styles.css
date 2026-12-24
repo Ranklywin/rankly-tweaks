@@ -149,3 +149,4 @@ a.button{text-decoration:none}
 [data-theme=light] .play-popup-tags .gold{color:#9a6a1c;border-color:#c47a2d4d}
 [data-theme=light] .play-popup-close{background:#ffffffb3;color:var(--muted);border:1px solid var(--border)}
 [data-theme=light] .play-popup-close:hover{background:#fff;color:var(--text)}
+.refresh-trial .notice{margin-bottom:12px}

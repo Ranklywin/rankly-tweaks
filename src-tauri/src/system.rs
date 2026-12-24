@@ -1,8 +1,9 @@
 //! Windows reads and the real adapters (port of electron/windows.mjs and capabilities.mjs).
 use crate::apps::AppAdapter;
 use crate::catalog::{Tweak, CATALOG};
+use crate::display::{Displays, Monitors};
 use crate::engine::Adapter;
-use crate::js::{get, truthy};
+use crate::js::{get, get_str, truthy};
 use crate::ops::{equal_operations, operations_for, security_tweak_state, unavailable_reason};
 use crate::ps;
 use crate::scripts;
@@ -47,16 +48,35 @@ pub fn capabilities(run: &Runner) -> Result<Value, String> {
     context.insert("vrr".into(), json!(vrr));
     let display = crate::win::primary_display();
     let mut nvidia = crate::nvapi::probe(display.as_ref().map(|d| d.0.as_str()));
+    if let Some(highest) = display
+        .as_ref()
+        .and_then(|d| crate::win::display_max_refresh(&d.0))
+    {
+        nvidia["maxRefresh"] = json!(highest);
+    }
     if let Some(cap) = display.and_then(|d| crate::win::gsync_frame_cap(d.1)) {
         nvidia["frameCap"] = json!(cap);
     }
     context.insert("nvidia".into(), nvidia);
     context.insert("hybrid".into(), json!(crate::win::hybrid_cpu()));
+    context.insert("support".into(), crate::support::probe());
+    context.insert("display".into(), crate::display::probe());
     Ok(Value::Object(context))
 }
 
 fn is_nvidia(o: &Value) -> bool {
-    get(o, "type").and_then(Value::as_str) == Some("nvidia-setting")
+    get_str(o, "type") == Some("nvidia-setting")
+}
+
+fn is_display(o: &Value) -> bool {
+    get_str(o, "type") == Some("refresh-rate")
+}
+
+/// Undoing puts saved values straight back; only a new refresh rate needs a trial.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Purpose {
+    Apply,
+    Undo,
 }
 
 fn nvidia_id(o: &Value) -> Result<u32, String> {
@@ -67,22 +87,32 @@ fn nvidia_id(o: &Value) -> Result<u32, String> {
 }
 
 pub fn read_operations(run: &Runner, operations: &[Value]) -> Result<Value, String> {
-    read_operations_with(run, &crate::nvapi::Driver, operations)
+    read_operations_with(run, &crate::nvapi::Driver, &Monitors, operations)
 }
 
-/// Reads PowerShell-backed settings in one script and NVIDIA settings through
-/// the driver, returning snapshots in the original order.
+/// Reads PowerShell-backed settings in one script, NVIDIA settings through the
+/// driver, and refresh rates through Windows, in the original order.
 pub fn read_operations_with(
     run: &Runner,
     drs: &dyn crate::nvapi::Drs,
+    displays: &dyn Displays,
     operations: &[Value],
 ) -> Result<Value, String> {
     type Indexed<'a> = Vec<(usize, &'a Value)>;
-    let (nvidia, windows): (Indexed, Indexed) = operations
+    let (rates, others): (Indexed, Indexed) = operations
         .iter()
         .enumerate()
-        .partition(|(_, o)| is_nvidia(o));
+        .partition(|(_, o)| is_display(o));
+    let (nvidia, windows): (Indexed, Indexed) = others.into_iter().partition(|(_, o)| is_nvidia(o));
     let mut out = vec![Value::Null; operations.len()];
+    for (i, o) in rates {
+        let monitor = get_str(o, "monitor").unwrap_or_default();
+        // An unplugged monitor must not hide every other setting.
+        out[i] = match displays.rate(monitor) {
+            Ok(hz) => json!({"type": "refresh-rate", "monitor": monitor, "value": hz}),
+            Err(_) => json!({"type": "refresh-rate", "monitor": monitor, "available": false}),
+        };
+    }
     if !windows.is_empty() {
         let list: Vec<Value> = windows.iter().map(|(_, o)| (*o).clone()).collect();
         let read = run(&scripts::build_read_script(&list)?, ps::DEFAULT_TIMEOUT)?;
@@ -111,26 +141,47 @@ pub fn read_operations_with(
     Ok(Value::Array(out))
 }
 
-pub fn write_operations(run: &Runner, operations: &[Value]) -> Result<(), String> {
-    write_operations_with(run, &crate::nvapi::Driver, operations)
+pub fn write_operations(
+    run: &Runner,
+    operations: &[Value],
+    purpose: Purpose,
+) -> Result<(), String> {
+    write_operations_with(run, &crate::nvapi::Driver, &Monitors, operations, purpose)
 }
 
 pub fn write_operations_with(
     run: &Runner,
     drs: &dyn crate::nvapi::Drs,
+    displays: &dyn Displays,
     operations: &[Value],
+    purpose: Purpose,
 ) -> Result<(), String> {
-    // Validate the whole batch first, including NVIDIA values.
+    // Validate the whole batch first, including NVIDIA values and refresh rates.
     scripts::build_write_script(operations)?;
+    let (rates, others): (Vec<&Value>, Vec<&Value>) =
+        operations.iter().partition(|o| is_display(o));
     let (nvidia, windows): (Vec<&Value>, Vec<&Value>) =
-        operations.iter().partition(|o| is_nvidia(o));
+        others.into_iter().partition(|o| is_nvidia(o));
+    for o in rates {
+        let monitor = get_str(o, "monitor").unwrap_or_default();
+        let hz = get(o, "value")
+            .and_then(Value::as_u64)
+            .and_then(|v| u32::try_from(v).ok())
+            .ok_or("Invalid refresh rate.")?;
+        match purpose {
+            Purpose::Apply => displays.try_rate(monitor, hz)?,
+            Purpose::Undo => displays.set_rate(monitor, hz)?,
+        }
+    }
     if !windows.is_empty() {
         let list: Vec<Value> = windows.into_iter().cloned().collect();
-        let timeout = if list
+        // Each service may take up to 15 seconds to change state.
+        let services = list
             .iter()
-            .any(|o| get(o, "type") == Some(&json!("service")))
-        {
-            Duration::from_secs(90)
+            .filter(|o| get(o, "type") == Some(&json!("service")))
+            .count() as u64;
+        let timeout = if services > 0 {
+            Duration::from_secs((30 + 20 * services).max(90))
         } else {
             ps::DEFAULT_TIMEOUT
         };
@@ -299,10 +350,24 @@ impl Adapter for WindowsAdapter {
         read_operations(&powershell, operations)
     }
     fn write(&self, operations: &[Value]) -> Result<(), String> {
-        write_operations(&powershell, operations)
+        write_operations(&powershell, operations, Purpose::Apply)
+    }
+    fn undo(&self, operations: &[Value]) -> Result<(), String> {
+        write_operations(&powershell, operations, Purpose::Undo)
     }
     fn resolve(&self, selected: &[Tweak]) -> Result<Vec<Value>, String> {
         resolve_operations(&powershell, selected)
+    }
+    fn unrestorable(&self, operation: &Value) -> Option<&'static str> {
+        match get_str(operation, "type")? {
+            "service" => (!crate::support::service_installed(get_str(operation, "name")?))
+                .then_some("Software that was uninstalled since then was skipped."),
+            "refresh-rate" => crate::display::unrestorable(
+                get_str(operation, "monitor")?,
+                u32::try_from(get(operation, "value")?.as_u64()?).ok()?,
+            ),
+            _ => None,
+        }
     }
 }
 

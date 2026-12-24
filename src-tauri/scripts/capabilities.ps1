@@ -36,7 +36,7 @@ $storageControllers=@()
 try { $storageControllers=@(Get-CimInstance Win32_PnPEntity -Filter "Service='stornvme' OR Service='storahci'" -ErrorAction Stop | Where-Object { $_.ConfigManagerErrorCode -eq 0 }) } catch { }
 $nvme=@($storageControllers | Where-Object Service -eq 'stornvme').Count -gt 0
 $ahci=@($storageControllers | Where-Object Service -eq 'storahci').Count -gt 0
-$optionalServices=@(foreach($serviceName in @(__RANKLY_LEAN_SERVICES__)) {try {$svc=Get-Service -Name $serviceName -ErrorAction Stop; @{name=$serviceName;available=([string]$svc.Status -in @('Running','Stopped'))}} catch {}})
+$optionalServices=@(foreach($serviceName in @(__RANKLY_SERVICES__)) {try {$svc=Get-Service -Name $serviceName -ErrorAction Stop; @{name=$serviceName;available=([string]$svc.Status -in @('Running','Stopped'))}} catch {}})
 $browser=(@('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe','HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe','HKCU:\Software\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe') | Where-Object { Test-Path -LiteralPath $_ }).Count -gt 0
 $onedrive=(Test-Path -LiteralPath 'HKCU:\Software\Microsoft\OneDrive') -or (Test-Path -LiteralPath "$env:LOCALAPPDATA\Microsoft\OneDrive\OneDrive.exe") -or (Test-Path -LiteralPath "$env:ProgramFiles\Microsoft OneDrive\OneDrive.exe")
 $cpu=(Get-CimInstance Win32_Processor | Select-Object -First 1).Name

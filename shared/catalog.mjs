@@ -1,20 +1,26 @@
 import { leanServices } from './aggressive.mjs';
+import { networkSuiteServices, bluetoothCallServices } from './optional-services.mjs';
 import { MEMORY_INTEGRITY_PATH } from './security-settings.mjs';
 import { legacyTweaks } from './legacy-tweaks.mjs';
 import { legacyV11Tweaks } from './legacy-v1.1-tweaks.mjs';
 import { powerControls, networkControls } from './power-settings.mjs';
 import { keyboardShortcuts } from './keyboard-settings.mjs';
 import { wifiControls } from './wifi-settings.mjs';
+const WINDOWS_UPDATE='HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate';
 const reg=(path,name,value,kind='DWord',transform)=>({path,name,value,kind,...(transform?{transform}:{})});
 const operations = (...ids) => ids.flatMap(id => legacyTweaks.find(t => t.id===id).operations || []);
 // NVIDIA global driver profile settings (IDs and values from NVIDIA's NvApiDriverSettings.h).
 // 'refresh-cap' resolves to a frame cap just under the main display's refresh rate.
 const nvidia=(setting,value)=>({setting,value});
 const NV_PRERENDER_LIMIT=0x007BA09E, NV_POWER_MODE=0x1057EB71, NV_VSYNC=0x00A879CF, NV_FRAME_LIMITER=0x10835002;
-const NV_VSYNC_FORCE_ON=0x47814940;
+const NV_VSYNC_FORCE_ON=0x47814940, NV_VSYNC_FORCE_OFF=0x08416747;
+// Ansel/Freestyle camera hook: 1 = allowed (default), 0 = never loaded into games.
+const NV_GAME_FILTERS=0x1075D972;
+// Preferred refresh rate: 0 = application-controlled (default), 1 = highest available.
+const NV_REFRESH_OVERRIDE=0x0064B541;
 
-/** @typedef {{path:string,name:string,value:number|string,kind:string,transform?:string}} RegistrySetting */
-/** @typedef {{id:string,name:string,category:string,icon:string,tag:string,impact:string,description:string,detail:string,tradeoff:string,restart:string,primary:boolean,aggressive?:boolean,source?:string,services?:string[],keyboardShortcuts?:readonly string[],wifiSetting?:{keyword:string,target:string},admin?:boolean,minBuild?:number,proOnly?:boolean,hardware?:string,operations?:RegistrySetting[],power?:string,requireAllPowerSettings?:boolean,powerSettings?:{subgroup:string,setting:string,value:number}[],networkSettings?:{keyword:string,value:string[],required?:boolean}[],nvidiaSettings?:{setting:number,value:number|string}[]}} Tweak */
+/** @typedef {{path:string,name:string,value:number|string|number[],kind:string,transform?:string}} RegistrySetting */
+/** @typedef {{id:string,name:string,category:string,icon:string,tag:string,impact:string,description:string,detail:string,tradeoff:string,restart:string,primary:boolean,aggressive?:boolean,source?:string,services?:string[],keyboardShortcuts?:readonly string[],wifiSetting?:{keyword:string,target:string},admin?:boolean,minBuild?:number,proOnly?:boolean,hardware?:string,operations?:RegistrySetting[],power?:string,requireAllPowerSettings?:boolean,powerSettings?:{subgroup:string,setting:string,value:number,hybrid?:boolean}[],networkSettings?:{keyword:string,value:string[],required?:boolean}[],nvidiaSettings?:{setting:number,value:number|string}[],refreshRate?:boolean}} Tweak */
 /** @type {Tweak[]} */
 export const tweaks = [
   {
@@ -32,6 +38,15 @@ export const tweaks = [
     restart:'Instant',primary:true,admin:true,minBuild:19044,proOnly:true,
     operations:[reg('HKCU:\\SOFTWARE\\Policies\\Microsoft\\Windows\\CurrentVersion\\PushNotifications','NoToastApplicationNotification',1)],
     source:'https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-admx-wpn#notoastnotification',
+  },
+  {
+    id:'voice-ducking-off',name:'Keep game volume in calls',category:'Gaming',icon:'SlidersHorizontal',tag:'Voice chat',impact:'Game audio',
+    description:'Stop Windows from turning your game down when a voice call starts.',
+    detail:'By default Windows lowers other sounds by 80% while an app has a call open. This selects Do nothing, the same as the Communications tab in the classic Sound settings.',
+    tradeoff:'Calls no longer stand out over the game, so balance the volumes yourself. Volume controls inside chat apps, such as Discord attenuation, are separate. Not an FPS boost.',
+    restart:'Sign out',primary:true,
+    operations:[reg('HKCU:\\Software\\Microsoft\\Multimedia\\Audio','UserDuckingPreference',3)],
+    source:'https://learn.microsoft.com/en-us/windows/win32/coreaudio/stream-attenuation',
   },
   {
     id:'high-performance', name:'Gaming power plan', category:'CPU & power', icon:'Zap', tag:'Plugged-in PCs', impact:'Power',
@@ -57,8 +72,27 @@ export const tweaks = [
     source:'https://learn.microsoft.com/en-us/windows/win32/dxtecharts/disabling-shortcut-keys-in-games',
   },
   {
+    id:'layout-switch-off',name:'Keyboard language switch lock',category:'Input',icon:'LockKeyhole',tag:'2+ layouts',impact:'Fewer interruptions',
+    description:'Stop Alt+Shift and Ctrl+Shift from changing your keyboard language mid-game.',
+    detail:'Turns off the Windows shortcuts that switch between installed languages and layouts. Offered only when two or more keyboard layouts are installed.',
+    tradeoff:'Switch languages with Win+Space or the taskbar instead. Leave this off if you use Alt+Shift every day. Does not stop a game that changes the layout itself. Not an FPS boost.',
+    restart:'Sign out',primary:true,hardware:'keyboard-layouts',
+    operations:['Hotkey','Language Hotkey','Layout Hotkey'].map(name=>reg('HKCU:\\Keyboard Layout\\Toggle',name,'3','String')),
+    source:'https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-systemparametersinfow',
+  },
+  {
+    id:'windows-key-off',name:'Left Windows key off',category:'Input',icon:'LockKeyhole',tag:'Aggressive',impact:'Fewer interruptions',
+    description:'Stop a missed key press from opening Start and pulling you out of a game.',
+    detail:'Turns off the left Windows key with the Scancode Map built into Windows. No background app is needed. Unavailable if you already remap keys this way.',
+    tradeoff:'The key stays off everywhere, for all users and keyboards, until restored. Shortcuts such as Win+L, Win+D, and Win+Shift+S then need a right Windows key, which many laptops lack. The Copilot key can stop working too. If your keyboard has its own Windows lock, use that instead.',
+    restart:'Restart PC',primary:true,admin:true,aggressive:true,hardware:'windows-key',
+    // Version and flags (8 bytes), two entries, E0 5B (left Windows) mapped to nothing, terminator.
+    operations:[reg('HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Keyboard Layout','Scancode Map',[0,0,0,0,0,0,0,0,2,0,0,0,0,0,0x5B,0xE0,0,0,0,0],'Binary')],
+    source:'https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/keyboard-and-mouse-class-drivers',
+  },
+  {
     id:'performance-power',name:'Performance power',category:'CPU & power',icon:'Cpu',tag:'Plugged-in PCs',impact:'CPU & device power',
-    description:'Favor CPU boost and responsive device power while plugged in.',detail:'Tunes CPU performance and PCIe power saving together in your selected power plan.',
+    description:'Favor CPU boost and responsive device power while plugged in.',detail:'Tunes CPU performance and PCIe power saving together in your selected power plan. On CPUs with performance and efficiency cores, both core types are tuned.',
     tradeoff:'May increase heat, fan noise, and idle power use. Battery settings stay unchanged.',restart:'Instant',primary:true,admin:true,powerSettings:powerControls['performance-power'],
   },
   {
@@ -103,6 +137,14 @@ export const tweaks = [
     operations:[reg('HKCU:\\Software\\Microsoft\\DirectX\\UserGpuPreferences','DirectXUserGlobalSettings','SwapEffectUpgradeEnable=1;','String','semicolon')],
   },
   {
+    id:'monitor-refresh-rate',name:'Highest monitor refresh rate',category:'Graphics',icon:'Monitor',tag:'Main display',impact:'Refresh rate',
+    description:'Run your main monitor at its fastest rate. Many are left at 60 Hz.',
+    detail:'Switches your main monitor to the highest refresh rate Windows lists at your current resolution. At 144 Hz a new frame can appear every 6.9 ms instead of every 16.7 ms at 60 Hz, so motion is smoother and input shows sooner. Rankly tries the rate for 15 seconds and switches back on its own unless you choose Keep. Resolution and other monitors stay the same.',
+    tradeoff:'The screen can go black for a moment, so close games first. Uses a little more power. Some cables lower color quality or turn off HDR at the top rate; Rankly tells you if Windows reports that. If your monitor\'s advertised rate is not offered, use DisplayPort or the cable that came with it.',
+    restart:'Instant',primary:true,refreshRate:true,
+    source:'https://support.microsoft.com/en-us/windows/change-your-display-refresh-rate-in-windows-c8ea729e-0678-015c-c415-f806f04aae5a',
+  },
+  {
     id:'nvidia-low-latency',name:'NVIDIA low latency',category:'Graphics',icon:'MousePointer2',tag:'NVIDIA',impact:'Input delay',
     description:'Limit the driver to one queued frame so your inputs reach the screen sooner.',
     detail:'Sets Maximum pre-rendered frames to 1 in your NVIDIA global driver profile, the same as Low Latency Mode "On". When the GPU is the bottleneck, fewer frames wait in line, so each frame shows newer input.',
@@ -127,6 +169,30 @@ export const tweaks = [
     source:'https://blurbusters.com/gsync/gsync101-input-lag-tests-and-settings/14/',
   },
   {
+    id:'nvidia-refresh-rate',name:'NVIDIA highest refresh rate',category:'Graphics',icon:'Monitor',tag:'NVIDIA',impact:'Refresh rate',
+    description:'Stop fullscreen games from running your monitor below its highest refresh rate.',
+    detail:'Sets Preferred refresh rate to Highest available in your NVIDIA global driver profile. Some games start exclusive fullscreen at 60 Hz, or keep 60 Hz in their own settings, even on a 144 or 240 Hz monitor. The driver uses the highest rate your monitor supports at that resolution instead, so each frame reaches the screen sooner.',
+    tradeoff:'Only changes games that ask for a lower rate in exclusive fullscreen; borderless and windowed games follow your desktop rate. A few old games tie their speed to 60 Hz V-Sync and can run too fast: cap those at 60 FPS or restore this. Applies to every game until restored.',
+    restart:'Restart game',primary:true,admin:true,hardware:'nvidia-fixed-refresh',nvidiaSettings:[nvidia(NV_REFRESH_OVERRIDE,1)],
+    source:'https://www.nvidia.com/content/Control-Panel-Help/vLatest/en-us/mergedProjects/nv3d/Manage_3D_Settings_(reference).htm',
+  },
+  {
+    id:'nvidia-vsync-off',name:'NVIDIA V-Sync off',category:'Graphics',icon:'Monitor',tag:'No G-SYNC',impact:'Input delay',
+    description:'Cut V-Sync input delay in games that turn it on, in exchange for screen tearing.',
+    detail:'Sets Vertical sync to Off in your NVIDIA global driver profile. V-Sync makes finished frames wait for the monitor, which adds the most delay on 60 Hz screens. Offered only while G-SYNC is off for your main display.',
+    tradeoff:'Expect screen tearing, sometimes in windowed apps and video too; NVIDIA advises per-game settings for that reason. FPS is no longer held at your refresh rate, so the GPU can run hotter. Some games ignore it, so turn V-Sync off in the game as well. No gain if you already do. A few old games need V-Sync to run at the right speed.',
+    restart:'Restart game',primary:true,admin:true,hardware:'nvidia-no-vrr',nvidiaSettings:[nvidia(NV_VSYNC,NV_VSYNC_FORCE_OFF)],
+    source:'https://www.nvidia.com/content/Control-Panel-Help/vLatest/en-us/mergedProjects/nv3d/Manage_3D_Settings_(reference).htm',
+  },
+  {
+    id:'nvidia-filters-off',name:'NVIDIA game filters off',category:'Graphics',icon:'VideoOff',tag:'NVIDIA',impact:'FPS in some games',
+    description:'Stop the driver from loading its game filter hook, which can cost FPS even when unused.',
+    detail:'Turns off Ansel and Freestyle in your NVIDIA global driver profile. In December 2024 tests, having Game Filters enabled slowed some games by several percent with no filter active. Offered only when Game Filters are turned on in the NVIDIA app.',
+    tradeoff:'Game Filters and Photo Mode stop working in every game, and RTX HDR and RTX Dynamic Vibrance may too. The NVIDIA app can still show Game Filters as on. The gain depends on the game.',
+    restart:'Restart game',primary:true,admin:true,hardware:'nvidia-filters',nvidiaSettings:[nvidia(NV_GAME_FILTERS,0)],
+    source:'https://www.tomshardware.com/pc-components/gpus/we-tested-nvidia-app-performance-problems-games-run-up-to-15-percent-slower-with-the-app',
+  },
+  {
     id:'mpo-off',name:'Multi-plane overlay off',category:'Graphics',icon:'PanelsTopLeft',tag:'Troubleshooting',impact:'Display stability',
     description:'Try this for flicker, black flashes, or stutter in borderless games or beside video.',
     detail:'Disables Windows Multi-Plane Overlay (MPO) with the registry value NVIDIA publishes for this. MPO lets the GPU compose some layers directly; on affected PCs it causes flicker, black flashes, or stutter in windowed and borderless games, often with a video or second monitor open.',
@@ -136,12 +202,30 @@ export const tweaks = [
     source:'https://nvidia.custhelp.com/app/answers/detail/a_id/5157',
   },
   {
+    id:'overlay-freeze-fix',name:'Discord and browser freeze fix',category:'Graphics',icon:'PanelsTopLeft',tag:'Troubleshooting',impact:'App smoothness',
+    description:'Try this if Discord or your browser freezes or stutters after you alt-tab from a game.',
+    detail:'Lets Windows keep slow-updating app windows on a hardware overlay instead of moving them on and off it. This is the DWM setting Microsoft documents for overlay frame rates, and it keeps overlays on. Try it before Multi-plane overlay off.',
+    tradeoff:'Only for this problem; many PCs will notice nothing, and it does not raise FPS. Has no effect while Multi-plane overlay off is applied. Restore it if you see flicker with G-SYNC or FreeSync. Microsoft may change this setting later.',
+    restart:'Restart PC',primary:true,admin:true,minBuild:26100,
+    operations:[reg('HKLM:\\SOFTWARE\\Microsoft\\Windows\\Dwm','OverlayMinFPS',0)],
+    source:'https://learn.microsoft.com/en-us/windows/win32/dwm/registry-values',
+  },
+  {
     id:'hybrid-pcore',name:'Prefer performance cores',category:'CPU & power',icon:'Cpu',tag:'Hybrid CPUs',impact:'CPU scheduling',
     description:'Run long-running game threads on P-cores before E-cores while plugged in.',
     detail:'Sets the hidden Heterogeneous thread scheduling policy to Prefer performant processors in your current power plan, plugged in only. Long-running threads, such as a game\'s main and render threads, go to performance cores before efficiency cores.',
     tradeoff:'For CPUs with performance and efficiency cores. Windows 11 already places most games well, so gains are largest on Windows 10 and in games that stutter when they land on E-cores. Uses more power. Battery settings stay unchanged.',
     restart:'Instant',primary:true,admin:true,hardware:'hybrid-cpu',requireAllPowerSettings:true,powerSettings:powerControls['hybrid-pcore'],
     source:'https://learn.microsoft.com/en-us/windows-hardware/customize/power-settings/configuration-for-hetero-power-scheduling-schedulingpolicy',
+  },
+  {
+    id:'crash-slowdown-off',name:'Post-crash slowdown block',category:'CPU & power',icon:'MemoryStick',tag:'Troubleshooting',impact:'FPS after crashes',
+    description:'Stop Windows from slowing a game down after it crashes several times.',
+    detail:'When an app crashes repeatedly from memory errors, Windows adds a safety layer called Fault Tolerant Heap to it, which can make it much slower. This turns that feature off.',
+    tradeoff:'Does nothing on a PC whose games do not crash, and does not clear a game Windows has already slowed down. A buggy old game may keep crashing instead of running slowly. Fix unstable RAM or overclocks first.',
+    restart:'Restart PC',primary:true,admin:true,hardware:'crash-heap',
+    operations:[reg('HKLM:\\SOFTWARE\\Microsoft\\FTH','Enabled',0)],
+    source:'https://learn.microsoft.com/en-us/windows/win32/win7appqual/fault-tolerant-heap',
   },
   {
     id:'background-apps',name:'Background app control',category:'Windows',icon:'Layers',tag:'Optional',impact:'Background activity',
@@ -156,8 +240,26 @@ export const tweaks = [
     operations:[reg('HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\DeliveryOptimization','DOMaxBackgroundDownloadBandwidth',1024),reg('HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\DeliveryOptimization','DODownloadMode',0)],
   },
   {
+    id:'update-hours',name:'Longer update-free hours',category:'Windows',icon:'Clock3',tag:'Optional',impact:'Fewer interruptions',
+    description:'Keep automatic update restarts between 3 AM and 9 AM.',
+    detail:'Sets Windows active hours to 9 AM until 3 AM, the longest span Windows allows. The usual default ends at 5 PM, so an idle or controller session in the evening can be closed by an update restart.',
+    tradeoff:'Updates still install. Restart when Windows asks, especially if your PC is off overnight. Restarts can still happen after an update deadline. Replaces the active hours in Settings until restored, so early-morning players may prefer the default.',
+    restart:'Instant',primary:true,admin:true,minBuild:19044,proOnly:true,hardware:'update-restarts',
+    operations:[reg(WINDOWS_UPDATE,'SetActiveHours',1),reg(WINDOWS_UPDATE,'ActiveHoursStart',9),reg(WINDOWS_UPDATE,'ActiveHoursEnd',3)],
+    source:'https://learn.microsoft.com/en-us/windows/deployment/update/waas-restart',
+  },
+  {
+    id:'driver-updates-off',name:'Keep my GPU driver',category:'Windows',icon:'ShieldCheck',tag:'Optional',impact:'Driver stability',
+    description:'Stop Windows Update from replacing the drivers you installed.',
+    detail:'Excludes drivers from Windows Update. Microsoft confirms it can replace a newer graphics driver with an older one. Windows security and quality updates still install.',
+    tradeoff:'Covers every driver, not only graphics. Get Wi-Fi, audio, and chipset drivers, including their security fixes, from the maker. Install your drivers before turning this on. Major Windows upgrades can still change drivers. Not an FPS boost.',
+    restart:'Next update check',primary:true,admin:true,minBuild:19044,proOnly:true,
+    operations:[reg(WINDOWS_UPDATE,'ExcludeWUDriversInQualityUpdate',1)],
+    source:'https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-update#excludewudriversinqualityupdate',
+  },
+  {
     id:'ethernet-optimization',name:'Ethernet optimization',category:'Network',icon:'Network',tag:'Advanced',impact:'Network response',
-    description:'Tune Ethernet packet handling and power saving together.',detail:'Uses supported low-latency, multicore processing, and energy-saving options on active Ethernet adapters.',
+    description:'Tune Ethernet packet handling and power saving together.',detail:'Uses supported low-latency, multicore processing, and energy-saving options on active Ethernet adapters, including older Intel drivers with their own energy-saving setting.',
     tradeoff:'Can increase CPU and power use. Results depend on your adapter; restart to activate.',restart:'Restart PC',primary:true,admin:true,networkSettings:networkControls['ethernet-optimization'],
   },
   {
@@ -190,14 +292,55 @@ export const tweaks = [
     source:'https://www.intel.com/content/www/us/en/support/articles/000005585/wireless/legacy-intel-wireless-products.html',
   },
   {
+    id:'wifi-scan-spikes',name:'Wi-Fi scan spike fix',category:'Network',icon:'Router',tag:'Troubleshooting',impact:'Ping spikes',
+    description:'Try this if Intel Wi-Fi spikes your ping every 5 or 10 minutes.',
+    detail:'Sets Global BG Scan blocking to On Good RSSI, so the adapter skips its regular background scans while your signal is strong. It still scans when the signal is weak.',
+    tradeoff:'Only for regular, timed ping spikes. Your PC can stay on a farther access point for longer, so avoid it if you move around or use mesh Wi-Fi. Many newer Intel drivers hide this option, and then it is unavailable here. Restart to activate or restore.',
+    restart:'Restart PC',primary:true,admin:true,minBuild:10240,wifiSetting:wifiControls['wifi-scan-spikes'],
+    source:'https://www.intel.com/content/www/us/en/support/articles/000005585/wireless/legacy-intel-wireless-products.html',
+  },
+  {
+    id:'network-suite-off',name:'Killer and SmartByte off',category:'Network',icon:'Router',tag:'Troubleshooting',impact:'Lag & packet loss',
+    description:'Try this for lag, packet loss, or slow uploads on PCs with a preinstalled network booster.',
+    detail:'Stops the background traffic managers in Killer, Intel Connectivity Performance Suite, and Dell SmartByte. Riot and Intel both suggest stopping the Killer service for connection or CPU problems. Your network driver keeps working.',
+    tradeoff:'The vendor app loses game priority and bandwidth controls and may show an error. Restore it if your connection gets worse. Vendor updates can turn the services back on. Updating the software can also fix the problem.',
+    restart:'Restart PC',primary:true,admin:true,hardware:'network-suite',services:[...networkSuiteServices],
+    source:'https://support.riotgames.com/en-us/riot/connectivity/disable-killer-network-service',
+  },
+  {
     id:'usb-stability',name:'USB disconnect fix',category:'Input',icon:'Mouse',tag:'Troubleshooting',impact:'Device stability',
-    description:'Try this if USB devices disconnect after being idle.',detail:'Disables USB selective suspend while plugged in to troubleshoot idle-related disconnects.',
+    description:'Try this if USB devices disconnect after being idle.',detail:'Disables USB selective suspend and USB 3 link power saving while plugged in. Some USB 3 drives, hubs, docks, and network adapters handle these badly and drop out.',
     tradeoff:'Keep the default unless you have disconnects. This uses more power and is not an FPS boost.',restart:'Restart PC',primary:true,admin:true,powerSettings:powerControls['usb-stability'],
   },
   {
     id:'stay-awake',name:'Keep your setup awake',category:'Gaming',icon:'Monitor',tag:'Optional',impact:'Gaming sessions',
     description:'Prevent idle display-off, sleep, and hibernation while plugged in.',detail:'Keeps long controller sessions and game downloads from being interrupted by idle timers.',
     tradeoff:'Your screen and PC stay on until you turn them off. Battery timers stay unchanged.',restart:'Instant',primary:true,admin:true,powerSettings:powerControls['stay-awake'],
+  },
+  {
+    id:'power-button-guard',name:'Power and sleep button guard',category:'Gaming',icon:'PlugZap',tag:'Optional',impact:'Fewer interruptions',
+    description:'Stop a bumped power button or Sleep key from ending your game.',
+    detail:'Sets the power and sleep buttons to Do nothing while plugged in. Helps most on laptops and keyboards where these keys sit next to ones you use in games.',
+    tradeoff:'Shut down from the Start menu instead. Holding the power button still forces the PC off, without saving your work. Closing a laptop lid and battery behavior stay unchanged. Saved in your current power plan, so switch plans first. Not an FPS boost.',
+    restart:'Instant',primary:true,admin:true,requireAllPowerSettings:true,powerSettings:powerControls['power-button-guard'],
+    source:'https://learn.microsoft.com/en-us/windows-hardware/customize/power-settings/power-button-and-lid-settings-power-button-action',
+  },
+  {
+    id:'bluetooth-aac-off',name:'Bluetooth AAC off',category:'Gaming',icon:'SlidersHorizontal',tag:'Bluetooth audio',impact:'Sound delay',
+    description:'Try this if Bluetooth headphones lag behind or crackle in games.',
+    detail:'Windows 11 picks the AAC codec before aptX and SBC when your headset supports it. AAC adds more delay by design. With it off, Windows uses aptX or SBC instead. Most likely to help headsets that also support aptX.',
+    tradeoff:'Music can sound slightly worse, mainly on AirPods and other AAC headsets without aptX. Results depend on the headset. Wired and 2.4 GHz headsets are still much faster. Uses a Windows value Microsoft does not document. Applies to all Bluetooth audio.',
+    restart:'Restart PC',primary:true,admin:true,minBuild:22000,hardware:'bluetooth-audio',
+    operations:[reg('HKLM:\\SYSTEM\\CurrentControlSet\\Services\\BthA2dp\\Parameters','BluetoothAacEnable',0)],
+    source:'https://learn.microsoft.com/en-us/windows-hardware/drivers/bluetooth/bluetooth-classic-audio',
+  },
+  {
+    id:'bluetooth-stereo',name:'Bluetooth stereo lock',category:'Gaming',icon:'SlidersHorizontal',tag:'Separate mic only',impact:'Game audio',
+    description:'Keep Bluetooth headphones in stereo during voice chat. Turns off their microphone.',
+    detail:'When a game or chat app opens a Bluetooth headset for calls, Windows drops it to muffled mono sound. This disables the Windows service for that call mode. Only for players who talk through another microphone.',
+    tradeoff:'Bluetooth headset microphones stop working until restored. Headset call buttons, battery level, and Phone Link calls may stop too. Restore this if a headset will not connect. Reconnect the headset after changing it.',
+    restart:'Reconnect headset',primary:true,admin:true,hardware:'bluetooth-calls',services:[...bluetoothCallServices],
+    source:'https://learn.microsoft.com/en-us/windows-hardware/drivers/bluetooth/bluetooth-classic-audio',
   },
   {
     id:'hdd-readiness',name:'Keep game drives ready',category:'CPU & power',icon:'HardDrive',tag:'Hard drives',impact:'Drive readiness',
@@ -214,6 +357,15 @@ export const tweaks = [
     description:'Stop Edge and Chrome from lingering after you close them.',detail:'Turns off Edge startup boost and background app mode in Edge and Chrome.',
     tradeoff:'Closed-browser apps and notifications stop. Browsers may open slower and show a managed-settings label.',restart:'Restart browser',primary:true,admin:true,aggressive:true,hardware:'browser',
     operations:[reg('HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge','StartupBoostEnabled',0),reg('HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge','BackgroundModeEnabled',0),reg('HKLM:\\SOFTWARE\\Policies\\Google\\Chrome','BackgroundModeEnabled',0)],
+  },
+  {
+    id:'chrome-memory-saver',name:'Chrome tab memory saver',category:'Windows',icon:'MemoryStick',tag:'Low RAM',impact:'Free RAM',
+    description:'Free the memory of Chrome tabs you have not opened for about 2 hours.',
+    detail:'Turns on Chrome Memory Saver at its Maximum level. Helps PCs with 8 to 16 GB of RAM that keep Chrome open behind a game.',
+    tradeoff:'Freed tabs reload when you open them. Pinned tabs and tabs with audio, calls, or downloads are kept. No gain in the first 2 hours or on PCs with RAM to spare. Chrome locks this option and shows a managed-settings label until restored.',
+    restart:'Restart browser',primary:true,admin:true,hardware:'chrome',
+    operations:[reg('HKLM:\\SOFTWARE\\Policies\\Google\\Chrome','HighEfficiencyModeEnabled',1),reg('HKLM:\\SOFTWARE\\Policies\\Google\\Chrome','MemorySaverModeSavings',2)],
+    source:'https://support.google.com/chrome/answer/12929150?hl=en',
   },
   {
     id:'onedrive-off',name:'OneDrive sync off',category:'Windows',icon:'Download',tag:'Aggressive',impact:'Background sync',
@@ -239,7 +391,7 @@ export const tweaks = [
 
 // These are Windows shortcuts, not counted or presented as tweaks.
 export const guides = [
-  { id:'game-audio',name:'Game audio setup',category:'Gaming',icon:'SlidersHorizontal',description:'Check voice-chat volume drops and device audio effects.',detail:'If Windows lowers game volume during calls, open More sound settings (Sound Control Panel on Windows 10) → Communications → Do nothing. Calls will no longer lower other audio; chat apps may have separate attenuation settings. For crackling or distorted output, select the affected playback device and try Audio enhancements Off if available. On Windows 10, use Playback → device Properties → Enhancements. This can change the sound, so restore the option if it does not help. Note your original choices and undo changes on the same pages; manual Windows changes are not saved in Rankly Recovery. These are sound troubleshooting options, with no claimed FPS gain.',uri:'ms-settings:sound',source:'https://learn.microsoft.com/en-us/windows/win32/coreaudio/stream-attenuation' },
+  { id:'game-audio',name:'Game audio setup',category:'Gaming',icon:'SlidersHorizontal',description:'Check voice-chat volume drops and device audio effects.',detail:'If Windows lowers game volume during calls, use the Keep game volume in calls tweak. Chat apps may have separate attenuation settings. For crackling or distorted output, select the affected playback device and try Audio enhancements Off if available. On Windows 10, use Playback → device Properties → Enhancements. This can change the sound, so restore the option if it does not help. Note your original choices and undo changes on the same pages; manual Windows changes are not saved in Rankly Recovery. These are sound troubleshooting options, with no claimed FPS gain.',uri:'ms-settings:sound',source:'https://learn.microsoft.com/en-us/windows/win32/coreaudio/stream-attenuation' },
   { id:'notifications',name:'Notification settings',category:'Gaming',icon:'BellOff',description:'Choose quiet time and notification exceptions, including on Windows Home.',detail:'On Windows 11, expand Turn on do not disturb automatically and review When playing a game and the priority exceptions. On Windows 10, open System → Focus assist and review Automatic rules. Rules may already be enabled. These options reduce interruptions, not improve FPS. Restore Quiet app notifications in Rankly first if applied. Changes made in Windows Settings are not backed up by Rankly; change them back on the same Windows page.',uri:'ms-settings:notifications',source:'https://support.microsoft.com/en-us/windows/experience/notifications-and-do-not-disturb-in-windows' },
   { id:'graphics',name:'Graphics setup',category:'Graphics',icon:'Monitor',description:'GPU choice, display refresh rate, and windowed gaming.',detail:'Choose your gaming GPU in Graphics settings. On Windows 11, review windowed game optimizations. Set your monitor’s refresh rate in Display → Advanced display.',uri:'ms-settings:display-advancedgraphics',source:'https://support.microsoft.com/en-US/Windows/Hardware/Display-Graphics/optimizations-for-windowed-games-in-windows-11' },
   { id:'refresh-rate',name:'Refresh rate',category:'Graphics',icon:'Monitor',description:'Run your monitor at its highest refresh rate.',detail:'In Advanced display, choose your gaming monitor and pick the highest refresh rate listed. Windows asks you to keep the change and switches back on its own if the screen goes blank. If your monitor’s advertised rate is missing, use DisplayPort or the cable that came with the monitor and check its on-screen menu. Changes made in Windows Settings are not backed up by Rankly; change them back on the same page.',uri:'ms-settings:display-advanced' },

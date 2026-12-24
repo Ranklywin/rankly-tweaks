@@ -4,4 +4,5 @@
 export const wifiControls=Object.freeze({
   'wifi-smps':Object.freeze({keyword:'MIMOPowerSaveMode',target:'No SMPS'}),
   'wifi-uapsd':Object.freeze({keyword:'uAPSD',target:'Disabled'}),
+  'wifi-scan-spikes':Object.freeze({keyword:'BgScanGlobalBlocking',target:'On Good RSSI'}),
 });

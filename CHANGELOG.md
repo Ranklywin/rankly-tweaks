@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.3.0
+
+- NVIDIA highest refresh rate: fullscreen games that ask for 60 Hz use your
+  monitor's highest rate instead. For displays without G-SYNC turned on.
+- Performance power now also tunes the P-cores on CPUs with performance and
+  efficiency cores. Apply it again to pick up the change.
+- 16 new tweaks, each with one switch and full undo:
+  - Graphics: Highest monitor refresh rate, NVIDIA V-Sync off, NVIDIA game
+    filters off, and a Discord and browser freeze fix for Windows 11 24H2.
+  - Network: Wi-Fi scan spike fix for Intel, and Killer and SmartByte off.
+  - Sound: Keep game volume in calls, Bluetooth AAC off, Bluetooth stereo lock.
+  - Fewer interruptions: Keyboard language switch lock, Left Windows key off,
+    Power and sleep button guard, Longer update-free hours.
+  - Windows: Keep my GPU driver, Post-crash slowdown block, Chrome tab memory
+    saver.
+- USB disconnect fix now also covers USB 3 link power saving. Ethernet
+  optimization now covers older Intel drivers. Apply them again to pick up the
+  change.
+- Highest monitor refresh rate asks before keeping the new rate, and switches
+  back by itself after 15 seconds. The performance checkup links to it.
+- Recovery no longer gets stuck when a backed-up service was uninstalled or a
+  monitor was unplugged.
+
 ## 1.2.1
 
 - Play ranked Fortnite on Rankly: a sidebar card, an Overview button, and a

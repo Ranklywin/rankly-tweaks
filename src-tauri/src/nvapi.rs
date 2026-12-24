@@ -5,6 +5,7 @@
 use serde_json::{json, Value};
 
 pub const SETTING_NOT_FOUND: i32 = -160;
+const END_ENUMERATION: i32 = -7;
 
 // NVDRS_SETTING_V1 under #pragma pack(4): 4 + 4096 + 5*4 + 2*4100 bytes.
 const UNICODE_MAX: usize = 2048;
@@ -50,6 +51,17 @@ pub struct Snapshot {
     pub value: u32,
 }
 
+/// One entry of a profile listing. `kind` 0 is a DWORD; `location` 0 means the
+/// value is stored in this profile; `predefined` marks NVIDIA's own values.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Stored {
+    pub id: u32,
+    pub kind: u32,
+    pub location: u32,
+    pub predefined: bool,
+    pub value: u32,
+}
+
 pub trait Drs {
     fn read(&self, ids: &[u32]) -> Result<Vec<Snapshot>, String>;
     /// Sets each value, or removes the user value when `value` is None, then saves.
@@ -76,7 +88,10 @@ mod native {
         get_setting: unsafe extern "C" fn(Session, Profile, u32, *mut DrsSetting) -> i32,
         set_setting: unsafe extern "C" fn(Session, Profile, *mut DrsSetting) -> i32,
         delete_setting: unsafe extern "C" fn(Session, Profile, u32) -> i32,
+        enum_settings:
+            unsafe extern "C" fn(Session, Profile, u32, *mut u32, *mut DrsSetting) -> i32,
         setting_name: unsafe extern "C" fn(u32, *mut [u16; UNICODE_MAX]) -> i32,
+        setting_values: unsafe extern "C" fn(u32, *mut u32, *mut u8) -> i32,
         display_id_by_name: unsafe extern "C" fn(*const u8, *mut u32) -> i32,
         vrr_info: unsafe extern "C" fn(u32, *mut [u32; 6]) -> i32,
     }
@@ -118,7 +133,9 @@ mod native {
                 get_setting: resolve(query, 0x73bf_8338)?,
                 set_setting: resolve(query, 0x577d_d202)?,
                 delete_setting: resolve(query, 0xe4a2_6362)?,
+                enum_settings: resolve(query, 0xae30_39da)?,
                 setting_name: resolve(query, 0xd61c_be6e)?,
+                setting_values: resolve(query, 0x2ec3_9f90)?,
                 display_id_by_name: resolve(query, 0xae45_7190)?,
                 vrr_info: resolve(query, 0xdf8f_da57)?,
             })
@@ -179,17 +196,46 @@ mod native {
             Some(String::from_utf16_lossy(&name[..end]))
         }
 
-        /// VRR state of a display such as `\\.\DISPLAY1`: (possible, requested, enabled).
-        pub fn vrr(&self, display: &str) -> Option<(bool, bool, bool)> {
+        /// The DWORD values the driver lists for a setting, read-only: (default,
+        /// allowed values). None when the driver does not describe the setting.
+        pub fn setting_values(&self, id: u32) -> Option<(u32, Vec<u32>)> {
+            // NVDRS_SETTING_VALUES under #pragma pack(4): three DWORDs, a 4100-byte
+            // default, then up to 100 values of 4100 bytes each.
+            const VALUE: usize = 4 + BINARY_MAX;
+            const MAX: usize = 100;
+            const SIZE: usize = 12 + VALUE + MAX * VALUE;
+            let mut buffer = vec![0u8; SIZE];
+            buffer[..4].copy_from_slice(&(SIZE as u32 | (1 << 16)).to_le_bytes());
+            let mut count = MAX as u32;
+            // SAFETY: the buffer is a correctly sized and versioned NVDRS_SETTING_VALUES.
+            let status = unsafe { (self.setting_values)(id, &mut count, buffer.as_mut_ptr()) };
+            let dword = |at: usize| u32::from_le_bytes(buffer[at..at + 4].try_into().unwrap());
+            if status != 0 || dword(8) != 0 {
+                return None;
+            }
+            let listed = (dword(4) as usize).min(MAX);
+            let values = (0..listed).map(|i| dword(12 + VALUE + i * VALUE)).collect();
+            Some((dword(12), values))
+        }
+
+        /// The driver's ID for a display such as `\\.\DISPLAY1`, or None when
+        /// that display is not driven by the NVIDIA GPU.
+        pub fn display_id(&self, display: &str) -> Option<u32> {
             let name = format!("{display}\0");
             let mut id = 0u32;
+            // SAFETY: the name is NUL-terminated ANSI and the out-pointer is valid.
+            let status = unsafe { (self.display_id_by_name)(name.as_ptr(), &mut id) };
+            (status == 0).then_some(id)
+        }
+
+        /// VRR state of a display such as `\\.\DISPLAY1`: (possible, requested, enabled).
+        pub fn vrr(&self, display: &str) -> Option<(bool, bool, bool)> {
+            let id = self.display_id(display)?;
             let mut info = [0u32; 6];
             info[0] = VRR_INFO_VERSION;
-            // SAFETY: NV_GET_VRR_INFO_V1 is six DWORDs; the name is NUL-terminated ANSI.
+            // SAFETY: NV_GET_VRR_INFO_V1 is six DWORDs.
             unsafe {
-                if (self.display_id_by_name)(name.as_ptr(), &mut id) != 0
-                    || (self.vrr_info)(id, &mut info) != 0
-                {
+                if (self.vrr_info)(id, &mut info) != 0 {
                     return None;
                 }
             }
@@ -223,6 +269,49 @@ mod native {
                 exists,
                 value: s.current_u32(),
             })
+        }
+
+        /// Every setting stored in the profile, read-only: used to check what
+        /// NVIDIA's own control panel writes before a control relies on an ID.
+        pub fn list(&self) -> Result<Vec<Stored>, String> {
+            const BATCH: usize = 16;
+            let mut out = Vec::new();
+            loop {
+                let mut batch: Vec<DrsSetting> = Vec::with_capacity(BATCH);
+                let mut count = BATCH as u32;
+                // SAFETY: the buffer holds BATCH zeroed, correctly versioned settings,
+                // and the driver reports how many of them it filled.
+                let status = unsafe {
+                    std::ptr::write_bytes(batch.as_mut_ptr(), 0, BATCH);
+                    batch.set_len(BATCH);
+                    for s in &mut batch {
+                        s.version = SETTING_VERSION;
+                    }
+                    (self.api.enum_settings)(
+                        self.session,
+                        self.profile,
+                        out.len() as u32,
+                        &mut count,
+                        batch.as_mut_ptr(),
+                    )
+                };
+                if status == END_ENUMERATION {
+                    break;
+                }
+                check(status, "list its settings")?;
+                let filled = (count as usize).min(BATCH);
+                out.extend(batch[..filled].iter().map(|s| Stored {
+                    id: s.id,
+                    kind: s.kind,
+                    location: s.location,
+                    predefined: s.is_current_predefined != 0,
+                    value: s.current_u32(),
+                }));
+                if filled < BATCH {
+                    break;
+                }
+            }
+            Ok(out)
         }
 
         pub fn set(&self, id: u32, value: u32) -> Result<(), String> {
@@ -300,15 +389,16 @@ impl Drs for Driver {
 }
 
 /// What support checks need: whether the driver is usable and, for the
-/// primary display, whether G-SYNC/VRR is turned on.
+/// primary display, whether the NVIDIA GPU drives it and G-SYNC/VRR is turned on.
 pub fn probe(primary_display: Option<&str>) -> Value {
     #[cfg(windows)]
     {
         match load() {
             Ok(api) => {
                 let usable = api.open().is_ok();
+                let display = primary_display.is_some_and(|d| api.display_id(d).is_some());
                 let vrr = primary_display.and_then(|d| api.vrr(d));
-                json!({"available": usable, "vrrPossible": vrr.map(|v| v.0), "vrrOn": vrr.map(|v| v.0 && v.1)})
+                json!({"available": usable, "display": display, "vrrPossible": vrr.map(|v| v.0), "vrrOn": vrr.map(|v| v.0 && v.1)})
             }
             Err(_) => json!({"available": false}),
         }

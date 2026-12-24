@@ -1,5 +1,5 @@
 {
-  "version": "1.2.1",
+  "version": "1.3.0",
   "tweaks": [
     {
       "id": "gaming-optimization",
@@ -53,6 +53,18 @@
       ]
     },
     {
+      "id": "voice-ducking-off",
+      "name": "Keep game volume in calls",
+      "operations": [
+        {
+          "path": "HKCU:\\Software\\Microsoft\\Multimedia\\Audio",
+          "name": "UserDuckingPreference",
+          "value": 3,
+          "kind": "DWord"
+        }
+      ]
+    },
+    {
       "id": "high-performance",
       "name": "Gaming power plan",
       "power": "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c"
@@ -92,6 +104,66 @@
       ]
     },
     {
+      "id": "layout-switch-off",
+      "name": "Keyboard language switch lock",
+      "hardware": "keyboard-layouts",
+      "operations": [
+        {
+          "path": "HKCU:\\Keyboard Layout\\Toggle",
+          "name": "Hotkey",
+          "value": "3",
+          "kind": "String"
+        },
+        {
+          "path": "HKCU:\\Keyboard Layout\\Toggle",
+          "name": "Language Hotkey",
+          "value": "3",
+          "kind": "String"
+        },
+        {
+          "path": "HKCU:\\Keyboard Layout\\Toggle",
+          "name": "Layout Hotkey",
+          "value": "3",
+          "kind": "String"
+        }
+      ]
+    },
+    {
+      "id": "windows-key-off",
+      "name": "Left Windows key off",
+      "admin": true,
+      "hardware": "windows-key",
+      "operations": [
+        {
+          "path": "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Keyboard Layout",
+          "name": "Scancode Map",
+          "value": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            2,
+            0,
+            0,
+            0,
+            0,
+            0,
+            91,
+            224,
+            0,
+            0,
+            0,
+            0
+          ],
+          "kind": "Binary"
+        }
+      ]
+    },
+    {
       "id": "performance-power",
       "name": "Performance power",
       "admin": true,
@@ -115,6 +187,18 @@
           "subgroup": "501a4d13-42af-4429-9fd1-a8218c268e20",
           "setting": "ee12f906-d277-404b-b6da-e5fa1a576df5",
           "value": 0
+        },
+        {
+          "subgroup": "54533251-82be-4824-96c1-47b60b740d00",
+          "setting": "36687f9e-e3a5-4dbf-b1dc-15eb381c6864",
+          "value": 0,
+          "hybrid": true
+        },
+        {
+          "subgroup": "54533251-82be-4824-96c1-47b60b740d00",
+          "setting": "bc5038f7-23e0-4960-96da-33abaf5935ed",
+          "value": 100,
+          "hybrid": true
         }
       ]
     },
@@ -208,6 +292,11 @@
       ]
     },
     {
+      "id": "monitor-refresh-rate",
+      "name": "Highest monitor refresh rate",
+      "refreshRate": true
+    },
+    {
       "id": "nvidia-low-latency",
       "name": "NVIDIA low latency",
       "admin": true,
@@ -248,6 +337,42 @@
       ]
     },
     {
+      "id": "nvidia-refresh-rate",
+      "name": "NVIDIA highest refresh rate",
+      "admin": true,
+      "hardware": "nvidia-fixed-refresh",
+      "nvidiaSettings": [
+        {
+          "setting": 6600001,
+          "value": 1
+        }
+      ]
+    },
+    {
+      "id": "nvidia-vsync-off",
+      "name": "NVIDIA V-Sync off",
+      "admin": true,
+      "hardware": "nvidia-no-vrr",
+      "nvidiaSettings": [
+        {
+          "setting": 11041231,
+          "value": 138504007
+        }
+      ]
+    },
+    {
+      "id": "nvidia-filters-off",
+      "name": "NVIDIA game filters off",
+      "admin": true,
+      "hardware": "nvidia-filters",
+      "nvidiaSettings": [
+        {
+          "setting": 276158834,
+          "value": 0
+        }
+      ]
+    },
+    {
       "id": "mpo-off",
       "name": "Multi-plane overlay off",
       "admin": true,
@@ -256,6 +381,20 @@
           "path": "HKLM:\\SOFTWARE\\Microsoft\\Windows\\Dwm",
           "name": "OverlayTestMode",
           "value": 5,
+          "kind": "DWord"
+        }
+      ]
+    },
+    {
+      "id": "overlay-freeze-fix",
+      "name": "Discord and browser freeze fix",
+      "admin": true,
+      "minBuild": 26100,
+      "operations": [
+        {
+          "path": "HKLM:\\SOFTWARE\\Microsoft\\Windows\\Dwm",
+          "name": "OverlayMinFPS",
+          "value": 0,
           "kind": "DWord"
         }
       ]
@@ -271,6 +410,20 @@
           "subgroup": "54533251-82be-4824-96c1-47b60b740d00",
           "setting": "93b8b6dc-0698-4d1c-9ee4-0644e900c85d",
           "value": 2
+        }
+      ]
+    },
+    {
+      "id": "crash-slowdown-off",
+      "name": "Post-crash slowdown block",
+      "admin": true,
+      "hardware": "crash-heap",
+      "operations": [
+        {
+          "path": "HKLM:\\SOFTWARE\\Microsoft\\FTH",
+          "name": "Enabled",
+          "value": 0,
+          "kind": "DWord"
         }
       ]
     },
@@ -311,6 +464,49 @@
       ]
     },
     {
+      "id": "update-hours",
+      "name": "Longer update-free hours",
+      "admin": true,
+      "minBuild": 19044,
+      "proOnly": true,
+      "hardware": "update-restarts",
+      "operations": [
+        {
+          "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate",
+          "name": "SetActiveHours",
+          "value": 1,
+          "kind": "DWord"
+        },
+        {
+          "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate",
+          "name": "ActiveHoursStart",
+          "value": 9,
+          "kind": "DWord"
+        },
+        {
+          "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate",
+          "name": "ActiveHoursEnd",
+          "value": 3,
+          "kind": "DWord"
+        }
+      ]
+    },
+    {
+      "id": "driver-updates-off",
+      "name": "Keep my GPU driver",
+      "admin": true,
+      "minBuild": 19044,
+      "proOnly": true,
+      "operations": [
+        {
+          "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate",
+          "name": "ExcludeWUDriversInQualityUpdate",
+          "value": 1,
+          "kind": "DWord"
+        }
+      ]
+    },
+    {
       "id": "ethernet-optimization",
       "name": "Ethernet optimization",
       "admin": true,
@@ -323,6 +519,12 @@
         },
         {
           "keyword": "*EEE",
+          "value": [
+            "0"
+          ]
+        },
+        {
+          "keyword": "EEELinkAdvertisement",
           "value": [
             "0"
           ]
@@ -389,6 +591,31 @@
       }
     },
     {
+      "id": "wifi-scan-spikes",
+      "name": "Wi-Fi scan spike fix",
+      "admin": true,
+      "minBuild": 10240,
+      "wifiSetting": {
+        "keyword": "BgScanGlobalBlocking",
+        "target": "On Good RSSI"
+      }
+    },
+    {
+      "id": "network-suite-off",
+      "name": "Killer and SmartByte off",
+      "admin": true,
+      "hardware": "network-suite",
+      "services": [
+        "Killer Analytics Service",
+        "Killer Network Service",
+        "Intel Analytics Service",
+        "Intel Provider Data Helper Service",
+        "Intel Connectivity Network Service",
+        "SmartByte Analytics Service",
+        "SmartByte Network Service x64"
+      ]
+    },
+    {
       "id": "usb-stability",
       "name": "USB disconnect fix",
       "admin": true,
@@ -396,6 +623,11 @@
         {
           "subgroup": "2a737441-1930-4402-8d77-b2bebba308a3",
           "setting": "48e6b7a6-50f5-4782-a5d4-53bb8f07e226",
+          "value": 0
+        },
+        {
+          "subgroup": "2a737441-1930-4402-8d77-b2bebba308a3",
+          "setting": "d4e98f31-5ffe-4ce1-be31-1b38b384c009",
           "value": 0
         }
       ]
@@ -420,6 +652,48 @@
           "setting": "9d7815a6-7ee4-497e-8888-515a05f02364",
           "value": 0
         }
+      ]
+    },
+    {
+      "id": "power-button-guard",
+      "name": "Power and sleep button guard",
+      "admin": true,
+      "requireAllPowerSettings": true,
+      "powerSettings": [
+        {
+          "subgroup": "4f971e89-eebd-4455-a8de-9e59040e7347",
+          "setting": "7648efa3-dd9c-4e3e-b566-50f929386280",
+          "value": 0
+        },
+        {
+          "subgroup": "4f971e89-eebd-4455-a8de-9e59040e7347",
+          "setting": "96996bc0-ad50-47ec-923b-6f41874dd9eb",
+          "value": 0
+        }
+      ]
+    },
+    {
+      "id": "bluetooth-aac-off",
+      "name": "Bluetooth AAC off",
+      "admin": true,
+      "minBuild": 22000,
+      "hardware": "bluetooth-audio",
+      "operations": [
+        {
+          "path": "HKLM:\\SYSTEM\\CurrentControlSet\\Services\\BthA2dp\\Parameters",
+          "name": "BluetoothAacEnable",
+          "value": 0,
+          "kind": "DWord"
+        }
+      ]
+    },
+    {
+      "id": "bluetooth-stereo",
+      "name": "Bluetooth stereo lock",
+      "admin": true,
+      "hardware": "bluetooth-calls",
+      "services": [
+        "BTAGService"
       ]
     },
     {
@@ -467,6 +741,26 @@
           "path": "HKLM:\\SOFTWARE\\Policies\\Google\\Chrome",
           "name": "BackgroundModeEnabled",
           "value": 0,
+          "kind": "DWord"
+        }
+      ]
+    },
+    {
+      "id": "chrome-memory-saver",
+      "name": "Chrome tab memory saver",
+      "admin": true,
+      "hardware": "chrome",
+      "operations": [
+        {
+          "path": "HKLM:\\SOFTWARE\\Policies\\Google\\Chrome",
+          "name": "HighEfficiencyModeEnabled",
+          "value": 1,
+          "kind": "DWord"
+        },
+        {
+          "path": "HKLM:\\SOFTWARE\\Policies\\Google\\Chrome",
+          "name": "MemorySaverModeSavings",
+          "value": 2,
           "kind": "DWord"
         }
       ]
@@ -598,6 +892,18 @@
       ]
     },
     {
+      "id": "voice-ducking-off",
+      "name": "Keep game volume in calls",
+      "operations": [
+        {
+          "path": "HKCU:\\Software\\Microsoft\\Multimedia\\Audio",
+          "name": "UserDuckingPreference",
+          "value": 3,
+          "kind": "DWord"
+        }
+      ]
+    },
+    {
       "id": "high-performance",
       "name": "Gaming power plan",
       "power": "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c"
@@ -637,6 +943,66 @@
       ]
     },
     {
+      "id": "layout-switch-off",
+      "name": "Keyboard language switch lock",
+      "hardware": "keyboard-layouts",
+      "operations": [
+        {
+          "path": "HKCU:\\Keyboard Layout\\Toggle",
+          "name": "Hotkey",
+          "value": "3",
+          "kind": "String"
+        },
+        {
+          "path": "HKCU:\\Keyboard Layout\\Toggle",
+          "name": "Language Hotkey",
+          "value": "3",
+          "kind": "String"
+        },
+        {
+          "path": "HKCU:\\Keyboard Layout\\Toggle",
+          "name": "Layout Hotkey",
+          "value": "3",
+          "kind": "String"
+        }
+      ]
+    },
+    {
+      "id": "windows-key-off",
+      "name": "Left Windows key off",
+      "admin": true,
+      "hardware": "windows-key",
+      "operations": [
+        {
+          "path": "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Keyboard Layout",
+          "name": "Scancode Map",
+          "value": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            2,
+            0,
+            0,
+            0,
+            0,
+            0,
+            91,
+            224,
+            0,
+            0,
+            0,
+            0
+          ],
+          "kind": "Binary"
+        }
+      ]
+    },
+    {
       "id": "performance-power",
       "name": "Performance power",
       "admin": true,
@@ -660,6 +1026,18 @@
           "subgroup": "501a4d13-42af-4429-9fd1-a8218c268e20",
           "setting": "ee12f906-d277-404b-b6da-e5fa1a576df5",
           "value": 0
+        },
+        {
+          "subgroup": "54533251-82be-4824-96c1-47b60b740d00",
+          "setting": "36687f9e-e3a5-4dbf-b1dc-15eb381c6864",
+          "value": 0,
+          "hybrid": true
+        },
+        {
+          "subgroup": "54533251-82be-4824-96c1-47b60b740d00",
+          "setting": "bc5038f7-23e0-4960-96da-33abaf5935ed",
+          "value": 100,
+          "hybrid": true
         }
       ]
     },
@@ -753,6 +1131,11 @@
       ]
     },
     {
+      "id": "monitor-refresh-rate",
+      "name": "Highest monitor refresh rate",
+      "refreshRate": true
+    },
+    {
       "id": "nvidia-low-latency",
       "name": "NVIDIA low latency",
       "admin": true,
@@ -793,6 +1176,42 @@
       ]
     },
     {
+      "id": "nvidia-refresh-rate",
+      "name": "NVIDIA highest refresh rate",
+      "admin": true,
+      "hardware": "nvidia-fixed-refresh",
+      "nvidiaSettings": [
+        {
+          "setting": 6600001,
+          "value": 1
+        }
+      ]
+    },
+    {
+      "id": "nvidia-vsync-off",
+      "name": "NVIDIA V-Sync off",
+      "admin": true,
+      "hardware": "nvidia-no-vrr",
+      "nvidiaSettings": [
+        {
+          "setting": 11041231,
+          "value": 138504007
+        }
+      ]
+    },
+    {
+      "id": "nvidia-filters-off",
+      "name": "NVIDIA game filters off",
+      "admin": true,
+      "hardware": "nvidia-filters",
+      "nvidiaSettings": [
+        {
+          "setting": 276158834,
+          "value": 0
+        }
+      ]
+    },
+    {
       "id": "mpo-off",
       "name": "Multi-plane overlay off",
       "admin": true,
@@ -801,6 +1220,20 @@
           "path": "HKLM:\\SOFTWARE\\Microsoft\\Windows\\Dwm",
           "name": "OverlayTestMode",
           "value": 5,
+          "kind": "DWord"
+        }
+      ]
+    },
+    {
+      "id": "overlay-freeze-fix",
+      "name": "Discord and browser freeze fix",
+      "admin": true,
+      "minBuild": 26100,
+      "operations": [
+        {
+          "path": "HKLM:\\SOFTWARE\\Microsoft\\Windows\\Dwm",
+          "name": "OverlayMinFPS",
+          "value": 0,
           "kind": "DWord"
         }
       ]
@@ -816,6 +1249,20 @@
           "subgroup": "54533251-82be-4824-96c1-47b60b740d00",
           "setting": "93b8b6dc-0698-4d1c-9ee4-0644e900c85d",
           "value": 2
+        }
+      ]
+    },
+    {
+      "id": "crash-slowdown-off",
+      "name": "Post-crash slowdown block",
+      "admin": true,
+      "hardware": "crash-heap",
+      "operations": [
+        {
+          "path": "HKLM:\\SOFTWARE\\Microsoft\\FTH",
+          "name": "Enabled",
+          "value": 0,
+          "kind": "DWord"
         }
       ]
     },
@@ -856,6 +1303,49 @@
       ]
     },
     {
+      "id": "update-hours",
+      "name": "Longer update-free hours",
+      "admin": true,
+      "minBuild": 19044,
+      "proOnly": true,
+      "hardware": "update-restarts",
+      "operations": [
+        {
+          "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate",
+          "name": "SetActiveHours",
+          "value": 1,
+          "kind": "DWord"
+        },
+        {
+          "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate",
+          "name": "ActiveHoursStart",
+          "value": 9,
+          "kind": "DWord"
+        },
+        {
+          "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate",
+          "name": "ActiveHoursEnd",
+          "value": 3,
+          "kind": "DWord"
+        }
+      ]
+    },
+    {
+      "id": "driver-updates-off",
+      "name": "Keep my GPU driver",
+      "admin": true,
+      "minBuild": 19044,
+      "proOnly": true,
+      "operations": [
+        {
+          "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate",
+          "name": "ExcludeWUDriversInQualityUpdate",
+          "value": 1,
+          "kind": "DWord"
+        }
+      ]
+    },
+    {
       "id": "ethernet-optimization",
       "name": "Ethernet optimization",
       "admin": true,
@@ -868,6 +1358,12 @@
         },
         {
           "keyword": "*EEE",
+          "value": [
+            "0"
+          ]
+        },
+        {
+          "keyword": "EEELinkAdvertisement",
           "value": [
             "0"
           ]
@@ -934,6 +1430,31 @@
       }
     },
     {
+      "id": "wifi-scan-spikes",
+      "name": "Wi-Fi scan spike fix",
+      "admin": true,
+      "minBuild": 10240,
+      "wifiSetting": {
+        "keyword": "BgScanGlobalBlocking",
+        "target": "On Good RSSI"
+      }
+    },
+    {
+      "id": "network-suite-off",
+      "name": "Killer and SmartByte off",
+      "admin": true,
+      "hardware": "network-suite",
+      "services": [
+        "Killer Analytics Service",
+        "Killer Network Service",
+        "Intel Analytics Service",
+        "Intel Provider Data Helper Service",
+        "Intel Connectivity Network Service",
+        "SmartByte Analytics Service",
+        "SmartByte Network Service x64"
+      ]
+    },
+    {
       "id": "usb-stability",
       "name": "USB disconnect fix",
       "admin": true,
@@ -941,6 +1462,11 @@
         {
           "subgroup": "2a737441-1930-4402-8d77-b2bebba308a3",
           "setting": "48e6b7a6-50f5-4782-a5d4-53bb8f07e226",
+          "value": 0
+        },
+        {
+          "subgroup": "2a737441-1930-4402-8d77-b2bebba308a3",
+          "setting": "d4e98f31-5ffe-4ce1-be31-1b38b384c009",
           "value": 0
         }
       ]
@@ -965,6 +1491,48 @@
           "setting": "9d7815a6-7ee4-497e-8888-515a05f02364",
           "value": 0
         }
+      ]
+    },
+    {
+      "id": "power-button-guard",
+      "name": "Power and sleep button guard",
+      "admin": true,
+      "requireAllPowerSettings": true,
+      "powerSettings": [
+        {
+          "subgroup": "4f971e89-eebd-4455-a8de-9e59040e7347",
+          "setting": "7648efa3-dd9c-4e3e-b566-50f929386280",
+          "value": 0
+        },
+        {
+          "subgroup": "4f971e89-eebd-4455-a8de-9e59040e7347",
+          "setting": "96996bc0-ad50-47ec-923b-6f41874dd9eb",
+          "value": 0
+        }
+      ]
+    },
+    {
+      "id": "bluetooth-aac-off",
+      "name": "Bluetooth AAC off",
+      "admin": true,
+      "minBuild": 22000,
+      "hardware": "bluetooth-audio",
+      "operations": [
+        {
+          "path": "HKLM:\\SYSTEM\\CurrentControlSet\\Services\\BthA2dp\\Parameters",
+          "name": "BluetoothAacEnable",
+          "value": 0,
+          "kind": "DWord"
+        }
+      ]
+    },
+    {
+      "id": "bluetooth-stereo",
+      "name": "Bluetooth stereo lock",
+      "admin": true,
+      "hardware": "bluetooth-calls",
+      "services": [
+        "BTAGService"
       ]
     },
     {
@@ -1012,6 +1580,26 @@
           "path": "HKLM:\\SOFTWARE\\Policies\\Google\\Chrome",
           "name": "BackgroundModeEnabled",
           "value": 0,
+          "kind": "DWord"
+        }
+      ]
+    },
+    {
+      "id": "chrome-memory-saver",
+      "name": "Chrome tab memory saver",
+      "admin": true,
+      "hardware": "chrome",
+      "operations": [
+        {
+          "path": "HKLM:\\SOFTWARE\\Policies\\Google\\Chrome",
+          "name": "HighEfficiencyModeEnabled",
+          "value": 1,
+          "kind": "DWord"
+        },
+        {
+          "path": "HKLM:\\SOFTWARE\\Policies\\Google\\Chrome",
+          "name": "MemorySaverModeSavings",
+          "value": 2,
           "kind": "DWord"
         }
       ]
@@ -1331,8 +1919,20 @@
       "source": "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-admx-wpn#notoastnotification"
     },
     {
+      "id": "voice-ducking-off",
+      "source": "https://learn.microsoft.com/en-us/windows/win32/coreaudio/stream-attenuation"
+    },
+    {
       "id": "keyboard-shortcuts",
       "source": "https://learn.microsoft.com/en-us/windows/win32/dxtecharts/disabling-shortcut-keys-in-games"
+    },
+    {
+      "id": "layout-switch-off",
+      "source": "https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-systemparametersinfow"
+    },
+    {
+      "id": "windows-key-off",
+      "source": "https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/keyboard-and-mouse-class-drivers"
     },
     {
       "id": "active-cooling",
@@ -1347,6 +1947,10 @@
       "source": "https://learn.microsoft.com/en-us/windows-hardware/customize/power-settings/disk-settings-link-power-management-mode---hipm-dipm"
     },
     {
+      "id": "monitor-refresh-rate",
+      "source": "https://support.microsoft.com/en-us/windows/change-your-display-refresh-rate-in-windows-c8ea729e-0678-015c-c415-f806f04aae5a"
+    },
+    {
       "id": "nvidia-low-latency",
       "source": "https://github.com/NVIDIA/nvapi/blob/main/NvApiDriverSettings.h"
     },
@@ -1359,12 +1963,40 @@
       "source": "https://blurbusters.com/gsync/gsync101-input-lag-tests-and-settings/14/"
     },
     {
+      "id": "nvidia-refresh-rate",
+      "source": "https://www.nvidia.com/content/Control-Panel-Help/vLatest/en-us/mergedProjects/nv3d/Manage_3D_Settings_(reference).htm"
+    },
+    {
+      "id": "nvidia-vsync-off",
+      "source": "https://www.nvidia.com/content/Control-Panel-Help/vLatest/en-us/mergedProjects/nv3d/Manage_3D_Settings_(reference).htm"
+    },
+    {
+      "id": "nvidia-filters-off",
+      "source": "https://www.tomshardware.com/pc-components/gpus/we-tested-nvidia-app-performance-problems-games-run-up-to-15-percent-slower-with-the-app"
+    },
+    {
       "id": "mpo-off",
       "source": "https://nvidia.custhelp.com/app/answers/detail/a_id/5157"
     },
     {
+      "id": "overlay-freeze-fix",
+      "source": "https://learn.microsoft.com/en-us/windows/win32/dwm/registry-values"
+    },
+    {
       "id": "hybrid-pcore",
       "source": "https://learn.microsoft.com/en-us/windows-hardware/customize/power-settings/configuration-for-hetero-power-scheduling-schedulingpolicy"
+    },
+    {
+      "id": "crash-slowdown-off",
+      "source": "https://learn.microsoft.com/en-us/windows/win32/win7appqual/fault-tolerant-heap"
+    },
+    {
+      "id": "update-hours",
+      "source": "https://learn.microsoft.com/en-us/windows/deployment/update/waas-restart"
+    },
+    {
+      "id": "driver-updates-off",
+      "source": "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-update#excludewudriversinqualityupdate"
     },
     {
       "id": "ethernet-idle-sleep",
@@ -1377,6 +2009,30 @@
     {
       "id": "wifi-uapsd",
       "source": "https://www.intel.com/content/www/us/en/support/articles/000005585/wireless/legacy-intel-wireless-products.html"
+    },
+    {
+      "id": "wifi-scan-spikes",
+      "source": "https://www.intel.com/content/www/us/en/support/articles/000005585/wireless/legacy-intel-wireless-products.html"
+    },
+    {
+      "id": "network-suite-off",
+      "source": "https://support.riotgames.com/en-us/riot/connectivity/disable-killer-network-service"
+    },
+    {
+      "id": "power-button-guard",
+      "source": "https://learn.microsoft.com/en-us/windows-hardware/customize/power-settings/power-button-and-lid-settings-power-button-action"
+    },
+    {
+      "id": "bluetooth-aac-off",
+      "source": "https://learn.microsoft.com/en-us/windows-hardware/drivers/bluetooth/bluetooth-classic-audio"
+    },
+    {
+      "id": "bluetooth-stereo",
+      "source": "https://learn.microsoft.com/en-us/windows-hardware/drivers/bluetooth/bluetooth-classic-audio"
+    },
+    {
+      "id": "chrome-memory-saver",
+      "source": "https://support.google.com/chrome/answer/12929150?hl=en"
     },
     {
       "id": "game-audio",
@@ -1452,6 +2108,18 @@
         "subgroup": "501a4d13-42af-4429-9fd1-a8218c268e20",
         "setting": "ee12f906-d277-404b-b6da-e5fa1a576df5",
         "value": 0
+      },
+      {
+        "subgroup": "54533251-82be-4824-96c1-47b60b740d00",
+        "setting": "36687f9e-e3a5-4dbf-b1dc-15eb381c6864",
+        "value": 0,
+        "hybrid": true
+      },
+      {
+        "subgroup": "54533251-82be-4824-96c1-47b60b740d00",
+        "setting": "bc5038f7-23e0-4960-96da-33abaf5935ed",
+        "value": 100,
+        "hybrid": true
       }
     ],
     "core-parking": [
@@ -1498,6 +2166,23 @@
       {
         "subgroup": "2a737441-1930-4402-8d77-b2bebba308a3",
         "setting": "48e6b7a6-50f5-4782-a5d4-53bb8f07e226",
+        "value": 0
+      },
+      {
+        "subgroup": "2a737441-1930-4402-8d77-b2bebba308a3",
+        "setting": "d4e98f31-5ffe-4ce1-be31-1b38b384c009",
+        "value": 0
+      }
+    ],
+    "power-button-guard": [
+      {
+        "subgroup": "4f971e89-eebd-4455-a8de-9e59040e7347",
+        "setting": "7648efa3-dd9c-4e3e-b566-50f929386280",
+        "value": 0
+      },
+      {
+        "subgroup": "4f971e89-eebd-4455-a8de-9e59040e7347",
+        "setting": "96996bc0-ad50-47ec-923b-6f41874dd9eb",
         "value": 0
       }
     ],
@@ -1557,6 +2242,12 @@
         ]
       },
       {
+        "keyword": "EEELinkAdvertisement",
+        "value": [
+          "0"
+        ]
+      },
+      {
         "keyword": "EnableGreenEthernet",
         "value": [
           "0"
@@ -1578,17 +2269,16 @@
     "wifi-uapsd": {
       "keyword": "uAPSD",
       "target": "Disabled"
+    },
+    "wifi-scan-spikes": {
+      "keyword": "BgScanGlobalBlocking",
+      "target": "On Good RSSI"
     }
   },
   "keyboardShortcuts": [
     "sticky",
     "toggle",
     "filter"
-  ],
-  "leanServices": [
-    "WSearch",
-    "SysMain",
-    "DiagTrack"
   ],
   "backgroundApps": [
     {

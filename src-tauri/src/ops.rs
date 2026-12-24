@@ -3,6 +3,7 @@
 use crate::catalog::{
     game_preference_recovery, RegSetting, Tweak, WifiSetting, CATALOG, GAME_GPU_ID,
 };
+use crate::display::{same_rate, target_rate};
 use crate::js::{array, get, get_str, is_integer, js_len, js_string, json_eq, strict_eq, truthy};
 use regex::Regex;
 use serde_json::{json, Map, Value};
@@ -339,6 +340,10 @@ pub fn operation_key(o: &Value) -> Result<String, String> {
             js_string(get(o, "name"))
         ),
         Some("nvidia-setting") => format!("nvidia-setting/{}", js_string(get(o, "setting"))),
+        Some("refresh-rate") => format!(
+            "refresh-rate/{}",
+            js_string(get(o, "monitor")).to_lowercase()
+        ),
         _ => return Err("Unknown setting type.".into()),
     })
 }
@@ -475,8 +480,12 @@ fn raw_operations_for(selected: &[Tweak], context: &Value) -> Result<Vec<Value>,
                 return Err("Read the active power plan before choosing power controls.".into());
             }
             let values = array(get(context, "powerValues"));
+            // Efficiency Class 1 settings only mean something on hybrid CPUs.
+            let hybrid = truthy(get(context, "hybrid"));
+            let settings: Vec<&crate::catalog::PowerSetting> =
+                settings.iter().filter(|s| hybrid || !s.hybrid).collect();
             let mut supported = Vec::new();
-            for s in settings {
+            for s in &settings {
                 let o = obj(vec![
                     ("type", json!("power-setting")),
                     ("scheme", scheme.clone().unwrap_or(Value::Null)),
@@ -537,6 +546,10 @@ fn raw_operations_for(selected: &[Tweak], context: &Value) -> Result<Vec<Value>,
             out.extend(nvidia_operations(settings, context));
             continue;
         }
+        if t.refresh_rate {
+            out.extend(refresh_operation(context));
+            continue;
+        }
         for r in t.operations.iter().flatten() {
             let mut pairs = vec![
                 ("type", json!("registry")),
@@ -592,9 +605,80 @@ fn nvidia_operations(settings: &[crate::catalog::NvidiaSetting], context: &Value
     out
 }
 
+fn refresh_operation(context: &Value) -> Option<Value> {
+    let display = get(context, "display")?;
+    let monitor = get(display, "monitor").filter(|m| valid_monitor(Some(m)))?;
+    let current = refresh_value(get(display, "current"))?;
+    let highest = refresh_value(get(display, "highest"))?;
+    Some(obj(vec![
+        ("type", json!("refresh-rate")),
+        ("monitor", monitor.clone()),
+        ("value", json!(target_rate(current, highest))),
+    ]))
+}
+
+/// A whole refresh rate a monitor could plausibly run at.
+fn refresh_value(v: Option<&Value>) -> Option<u32> {
+    nvidia_value(v).filter(|hz| (20..=2000).contains(hz))
+}
+
+/// Windows' own identifier for one monitor on one port.
+fn valid_monitor(v: Option<&Value>) -> bool {
+    v.and_then(Value::as_str).is_some_and(|s| {
+        s.len() <= 256 && s.to_uppercase().starts_with(r"\\?\DISPLAY#") && !CONTROL.is_match(s)
+    })
+}
+
+/// Why the main monitor's rate should be left alone, from display.rs.
+fn display_reason(context: &Value) -> &'static str {
+    let display = get(context, "display");
+    let yes = |k: &str| truthy(display.and_then(|d| get(d, k)));
+    if yes("remote") {
+        "Not available over Remote Desktop"
+    } else if yes("duplicated") {
+        "Main display is duplicated to another screen"
+    } else if yes("dynamic") {
+        "Windows already manages it with Dynamic refresh rate"
+    } else if refresh_operation(context).is_none() {
+        "Display refresh rates could not be read"
+    } else {
+        ""
+    }
+}
+
 fn nvidia_value(v: Option<&Value>) -> Option<u32> {
     v.and_then(Value::as_u64)
         .and_then(|n| u32::try_from(n).ok())
+}
+
+/// Why a switch does not apply to this PC, from the native read-only checks in
+/// support.rs. Anything that could not be read counts as unsupported.
+fn support_reason(hw: Option<&str>, support: Option<&Value>) -> &'static str {
+    let value = |k: &str| support.and_then(|s| get(s, k));
+    let yes = |k: &str| value(k) == Some(&Value::Bool(true));
+    let no = |k: &str| value(k) == Some(&Value::Bool(false));
+    let number = |k: &str| value(k).and_then(Value::as_u64).unwrap_or(0);
+    match hw {
+        Some("keyboard-layouts") if number("keyboardLayouts") < 2 => {
+            "Only one keyboard layout is installed"
+        }
+        Some("windows-key") if !yes("windowsKeyFree") => "Preserves your existing key remapping",
+        Some("chrome") if number("chrome") < 126 => "Chrome 126 or newer was not detected",
+        Some("crash-heap") if !yes("crashHeap") => "Windows does not expose this setting",
+        Some("bluetooth-audio") if !yes("bluetoothAudio") => {
+            "No paired Bluetooth headphones or speakers"
+        }
+        Some("bluetooth-calls") if !yes("bluetoothCalls") => {
+            "No paired Bluetooth headset with a microphone"
+        }
+        Some("bluetooth-calls") if !yes("otherMicrophone") => {
+            "Needs another microphone, such as a USB or laptop mic"
+        }
+        Some("update-restarts") if !no("updateRestartPolicy") => {
+            "Another Windows Update policy already controls restarts"
+        }
+        _ => "",
+    }
 }
 
 pub fn unavailable_reason(t: &Tweak, context: &Value) -> Result<String, String> {
@@ -605,7 +689,9 @@ pub fn unavailable_reason(t: &Tweak, context: &Value) -> Result<String, String> 
     if let Some(min) = t.min_build.filter(|m| *m != 0.0) {
         let build = get(context, "build");
         if !is_integer(build) || build.and_then(Value::as_f64).unwrap_or(0.0) < min {
-            return Ok(if min >= 22621.0 {
+            return Ok(if min >= 26100.0 {
+                "Requires Windows 11 24H2 or newer"
+            } else if min >= 22621.0 {
                 "Requires Windows 11 22H2 or newer"
             } else if min >= 22000.0 {
                 "Requires Windows 11"
@@ -614,6 +700,9 @@ pub fn unavailable_reason(t: &Tweak, context: &Value) -> Result<String, String> 
             }
             .into());
         }
+    }
+    if t.refresh_rate {
+        return Ok(display_reason(context).into());
     }
     if t.keyboard_shortcuts.is_some() {
         let reason = keyboard_availability(context);
@@ -642,8 +731,17 @@ pub fn unavailable_reason(t: &Tweak, context: &Value) -> Result<String, String> 
     if hw == Some("onedrive") && !flag("onedrive") {
         return Ok("OneDrive was not detected".into());
     }
+    let missing = support_reason(hw, get(context, "support"));
+    if !missing.is_empty() {
+        return Ok(missing.into());
+    }
     if t.services.is_some() && operations_for(single, context)?.is_empty() {
-        return Ok("No available optional services".into());
+        return Ok(if hw == Some("network-suite") {
+            "Killer, Intel Connectivity Performance Suite, or SmartByte was not detected"
+        } else {
+            "No available optional services"
+        }
+        .into());
     }
     let checks = [
         ("hags", "hags", "GPU scheduling support was not detected"),
@@ -667,11 +765,49 @@ pub fn unavailable_reason(t: &Tweak, context: &Value) -> Result<String, String> 
         }
     }
     let nvidia = |k: &str| truthy(get(context, "nvidia").and_then(|n| get(n, k)));
-    if matches!(hw, Some("nvidia" | "nvidia-vrr")) && !nvidia("available") {
+    if hw.is_some_and(|h| h == "nvidia" || h.starts_with("nvidia-")) && !nvidia("available") {
         return Ok("No NVIDIA graphics driver detected".into());
+    }
+    if hw == Some("nvidia-filters")
+        && !truthy(get(context, "support").and_then(|s| get(s, "gameFilters")))
+    {
+        return Ok("Game Filters are already off in the NVIDIA app".into());
+    }
+    // Forcing V-Sync off would undo the G-SYNC setup, so an unreadable state counts as on.
+    if hw == Some("nvidia-no-vrr") {
+        if !nvidia("display") {
+            return Ok("Main display is not connected to the NVIDIA GPU".into());
+        }
+        match get(context, "nvidia").and_then(|n| get(n, "vrrOn")) {
+            Some(Value::Bool(false)) => {}
+            Some(Value::Bool(true)) => {
+                return Ok("G-SYNC is on. Use G-SYNC low-latency setup instead".into())
+            }
+            _ => return Ok("G-SYNC status could not be read".into()),
+        }
     }
     if hw == Some("nvidia-vrr") && !nvidia("vrrOn") {
         return Ok("Turn on G-SYNC for your main display in the NVIDIA app first".into());
+    }
+    // The refresh-rate override only helps a fixed-refresh display on the NVIDIA
+    // GPU that offers more than 60 Hz; with G-SYNC on the driver already does this.
+    if hw == Some("nvidia-fixed-refresh") {
+        if !nvidia("display") {
+            return Ok("Main display is not connected to the NVIDIA GPU".into());
+        }
+        if nvidia("vrrOn") {
+            return Ok("G-SYNC already uses your highest refresh rate".into());
+        }
+        let highest = get(context, "nvidia")
+            .and_then(|n| get(n, "maxRefresh"))
+            .and_then(Value::as_u64);
+        match highest {
+            None => return Ok("Display refresh rates could not be read".into()),
+            Some(hz) if hz <= 60 => {
+                return Ok("Main display has no refresh rate above 60 Hz".into())
+            }
+            Some(_) => {}
+        }
     }
     if hw == Some("hybrid-cpu") && !flag("hybrid") {
         return Ok("Requires a CPU with performance and efficiency cores".into());
@@ -887,6 +1023,15 @@ pub fn equal_operations(expected: &[Value], actual: &Value) -> Result<bool, Stri
                         && nvidia_value(get(e, "value")) == nvidia_value(get(a, "value"))
                 }
             }
+            Some("refresh-rate") => {
+                match (
+                    refresh_value(get(e, "value")),
+                    refresh_value(get(a, "value")),
+                ) {
+                    (Some(e), Some(a)) => same_rate(e, a),
+                    _ => false,
+                }
+            }
             _ => json_eq(get(e, "value"), get(a, "value")),
         };
         if !ok {
@@ -894,6 +1039,42 @@ pub fn equal_operations(expected: &[Value], actual: &Value) -> Result<bool, Stri
         }
     }
     Ok(true)
+}
+
+/// Services restore in the opposite order they were stopped, so a service comes
+/// back before the ones that need it. Other settings keep their order.
+pub fn restore_order(operations: &[Value]) -> Vec<Value> {
+    let is_service = |o: &&Value| get_str(o, "type") == Some("service");
+    let mut services = operations.iter().filter(is_service).rev();
+    operations
+        .iter()
+        .map(|o| {
+            if is_service(&o) {
+                services.next().unwrap_or(o).clone()
+            } else {
+                o.clone()
+            }
+        })
+        .collect()
+}
+
+/// Like `equal_operations`, but a Manual service that was stopped may already be
+/// running again: Windows or its parent app starts those on demand.
+pub fn matches_restored(original: &[Value], current: &Value) -> Result<bool, String> {
+    let Some(mut actual) = current.as_array().cloned() else {
+        return Ok(false);
+    };
+    for (o, a) in original.iter().zip(actual.iter_mut()) {
+        let on_demand = get_str(o, "type") == Some("service")
+            && get(o, "value").is_some_and(|v| {
+                get(v, "startup").and_then(Value::as_f64) == Some(3.0)
+                    && get(v, "running") == Some(&Value::Bool(false))
+            });
+        if on_demand && a.get("value").is_some_and(Value::is_object) {
+            a["value"]["running"] = json!(false);
+        }
+    }
+    equal_operations(original, &Value::Array(actual))
 }
 
 /// Definitions used when no specific tweak list applies: everything that may
@@ -978,6 +1159,11 @@ pub fn allowed_operation(o: &Value, definitions: &[Tweak]) -> bool {
                         .as_ref()
                         .is_some_and(|list| list.iter().any(|s| Some(s.setting) == setting))
                 })
+        }
+        Some("refresh-rate") => {
+            valid_monitor(get(o, "monitor"))
+                && refresh_value(get(o, "value")).is_some()
+                && definitions.iter().any(|t| t.refresh_rate)
         }
         _ => false,
     }
@@ -1134,6 +1320,16 @@ pub fn validate_backup_operations(entry: &Value, definitions: &[Tweak]) -> Resul
                 {
                     return Err("The NVIDIA backup contains an unexpected change.".into());
                 }
+            }
+        }
+        if t.refresh_rate {
+            let rate = |list: &[Value]| {
+                list.iter()
+                    .find(|o| get_str(o, "type") == Some("refresh-rate"))
+                    .and_then(|o| refresh_value(get(o, "value")))
+            };
+            if rate(after) <= rate(before) {
+                return Err("The refresh rate backup contains an unexpected change.".into());
             }
         }
         if t.operations.as_ref().is_some_and(|list| {

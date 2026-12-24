@@ -3,12 +3,14 @@
 //! allowlisted, journaled engine. Commands never accept scripts, paths, or URLs.
 pub mod apps;
 pub mod catalog;
+pub mod display;
 pub mod engine;
 pub mod js;
 pub mod nvapi;
 pub mod ops;
 pub mod ps;
 pub mod scripts;
+pub mod support;
 pub mod system;
 pub mod win;
 
@@ -19,7 +21,7 @@ use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use tauri::{Manager, WindowEvent};
+use tauri::{Emitter, Manager, WindowEvent};
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 use tauri_plugin_opener::OpenerExt;
 
@@ -118,6 +120,12 @@ async fn restore(state: tauri::State<'_, Shared>, id: Value) -> Result<Value, St
     blocking(move || state.engine.restore(&id)).await
 }
 
+/// Keep or undo the refresh rate being tried. No answer means undo.
+#[tauri::command]
+fn answer_display_trial(keep: bool) {
+    display::answer(keep);
+}
+
 #[tauri::command]
 async fn network(state: tauri::State<'_, Shared>, target: Value) -> Result<Value, String> {
     let state = state.inner().clone();
@@ -193,6 +201,13 @@ async fn export_report(
 }
 
 pub fn run() {
+    // The refresh rate trial runs in a second copy of this program without a window.
+    let arguments: Vec<String> = std::env::args_os()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    if display::helper(&arguments) {
+        return;
+    }
     let state: Shared = Arc::new(AppState {
         engine: Engine::new(&data_directory(), Box::new(system::WindowsAdapter)),
         apps: SessionApps::new(Box::new(system::WindowsApps)),
@@ -210,6 +225,13 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(state)
+        .setup(|app| {
+            let app = app.handle().clone();
+            display::set_prompt(Box::new(move |trial| {
+                app.emit("display-trial", trial).is_ok()
+            }));
+            Ok(())
+        })
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 let state = window.state::<Shared>();
@@ -229,6 +251,7 @@ pub fn run() {
             close_apps,
             apply,
             restore,
+            answer_display_trial,
             network,
             open_settings,
             open_source,

@@ -33,8 +33,41 @@ fn context(case: &Value) -> &'static Value {
 /// Deliberate changes since the fixtures were recorded (see AGENTS.md):
 /// - windowed-vrr left the library (Windows Settings offers it) but stays restorable.
 /// - hybrid-pcore added one power-setting read to the capabilities script.
+/// - performance-power added two reads for the P-core (Efficiency Class 1)
+///   settings it now tunes on hybrid CPUs. Resolution on other CPUs is unchanged.
+/// - usb-stability added the USB 3 link power read, and power-button-guard the
+///   power and sleep button reads.
+/// - ethernet-optimization, wifi-scan-spikes, network-suite-off, and
+///   bluetooth-stereo added names to the fixed keyword and service lists.
 const MOVED_TO_RECOVERY: [&str; 1] = ["windowed-vrr"];
-const ADDED_POWER_READS: [&str; 1] = ["93b8b6dc-0698-4d1c-9ee4-0644e900c85d"];
+const ADDED_POWER_READS: [&str; 6] = [
+    "93b8b6dc-0698-4d1c-9ee4-0644e900c85d",
+    "36687f9e-e3a5-4dbf-b1dc-15eb381c6864",
+    "bc5038f7-23e0-4960-96da-33abaf5935ed",
+    "d4e98f31-5ffe-4ce1-be31-1b38b384c009",
+    "7648efa3-dd9c-4e3e-b566-50f929386280",
+    "96996bc0-ad50-47ec-923b-6f41874dd9eb",
+];
+const ADDED_LIST_NAMES: [&str; 10] = [
+    "EEELinkAdvertisement",
+    "BgScanGlobalBlocking",
+    "BTAGService",
+    "Killer Analytics Service",
+    "Killer Network Service",
+    "Intel Analytics Service",
+    "Intel Provider Data Helper Service",
+    "Intel Connectivity Network Service",
+    "SmartByte Analytics Service",
+    "SmartByte Network Service x64",
+];
+
+/// Removes the names added to quoted lists since the fixtures were recorded.
+fn as_recorded(script: String) -> String {
+    ADDED_LIST_NAMES.iter().fold(script, |text, name| {
+        text.replace(&format!("'{name}',"), "")
+            .replace(&format!(",'{name}'"), "")
+    })
+}
 
 fn definitions(case: &Value) -> Vec<Tweak> {
     let moved = case["ids"].as_array().is_some_and(|ids| {
@@ -189,7 +222,7 @@ fn read_scripts_match_byte_for_byte() {
         if let Some(f) = outcome(
             c,
             "script",
-            build_read_script(&arr(&c["operations"])).map(Value::String),
+            build_read_script(&arr(&c["operations"])).map(|s| Value::String(as_recorded(s))),
         ) {
             failures.push(f);
         }
@@ -204,7 +237,7 @@ fn write_scripts_match_byte_for_byte() {
         if let Some(f) = outcome(
             c,
             "script",
-            build_write_script(&arr(&c["operations"])).map(Value::String),
+            build_write_script(&arr(&c["operations"])).map(|s| Value::String(as_recorded(s))),
         ) {
             failures.push(format!("{}: {f}", c["operations"]));
         }
@@ -233,13 +266,14 @@ fn security_states_match() {
 fn static_scripts_match() {
     let s = &FIXTURES["scripts"];
     let lines = |text: &str| text.lines().map(String::from).collect::<Vec<_>>();
-    let current: Vec<String> = lines(&capabilities_script())
+    let current: Vec<String> = lines(&as_recorded(capabilities_script()))
         .into_iter()
         .filter(|l| !ADDED_POWER_READS.iter().any(|g| l.contains(g)))
         .collect();
     assert_eq!(current, lines(s["capabilities"].as_str().unwrap()));
     assert!(ADDED_POWER_READS
         .iter()
+        .chain(&ADDED_LIST_NAMES)
         .all(|g| capabilities_script().contains(g)));
     let path = r"C:\Users\x\AppData\Local\Temp\rankly-capabilities-1.xml";
     assert_eq!(

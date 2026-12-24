@@ -18,6 +18,9 @@ pub struct PowerSetting {
     pub subgroup: String,
     pub setting: String,
     pub value: Value,
+    /// Applies only on CPUs with more than one efficiency class (P-cores and E-cores).
+    #[serde(default)]
+    pub hybrid: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -64,6 +67,9 @@ pub struct Tweak {
     pub keyboard_shortcuts: Option<Vec<String>>,
     pub wifi_setting: Option<WifiSetting>,
     pub nvidia_settings: Option<Vec<NvidiaSetting>>,
+    /// Runs the main monitor at its highest refresh rate, after the user confirms it.
+    #[serde(default)]
+    pub refresh_rate: bool,
     /// Per-game GPU preference saved by older versions (recovery only).
     #[serde(skip)]
     pub game_preference: bool,
@@ -101,7 +107,6 @@ pub struct Catalog {
     pub network_controls: Map<String, Value>,
     pub wifi_controls: Map<String, Value>,
     pub keyboard_shortcuts: Vec<String>,
-    pub lean_services: Vec<String>,
     pub background_apps: Vec<BackgroundApp>,
     pub retired_tweak_ids: Vec<String>,
     pub memory_integrity_path: String,
@@ -196,6 +201,22 @@ pub fn wifi_keywords() -> Vec<String> {
         .values()
         .filter_map(|v| v.get("keyword").and_then(Value::as_str).map(String::from))
         .collect()
+}
+
+/// Every distinct Windows service a switch may stop, in catalog order. Services
+/// outside this list can never be written.
+pub fn service_names() -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for name in CATALOG
+        .recovery_tweaks
+        .iter()
+        .flat_map(|t| t.services.iter().flatten())
+    {
+        if !out.contains(name) {
+            out.push(name.clone());
+        }
+    }
+    out
 }
 
 pub fn is_retired_backup(entry: &Value) -> bool {

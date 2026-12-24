@@ -24,7 +24,16 @@ fn generated_registry_scripts_apply_and_restore_in_an_isolated_key() {
         "update-bandwidth",
         "windowed-gaming",
         "browser-background",
-        "onedrive-off"
+        "onedrive-off",
+        "voice-ducking-off",
+        "bluetooth-aac-off",
+        "layout-switch-off",
+        "windows-key-off",
+        "overlay-freeze-fix",
+        "update-hours",
+        "driver-updates-off",
+        "crash-slowdown-off",
+        "chrome-memory-saver"
     ]);
     let after: Vec<Value> = operations_for(&validate_tweak_ids(&ids).unwrap(), &json!({}))
         .unwrap()
@@ -102,6 +111,9 @@ try {{
             .unwrap()["value"],
         2
     );
+    // Binary values must survive the trip through PowerShell and JSON unchanged.
+    assert!(rankly_tweaks_lib::ops::equal_operations(&after, &out["configured"]).unwrap());
+    assert!(rankly_tweaks_lib::ops::equal_operations(&before, &out["restored"]).unwrap());
 }
 
 #[test]
@@ -133,7 +145,19 @@ fn read_only_scans_work_on_this_pc() {
     let run: &system::Runner = &system::powershell;
     let context = system::capabilities(run).unwrap();
     assert!(context["build"].as_u64().unwrap() > 10000);
+    println!(
+        "nvidia: {}  hybrid: {}  support: {}",
+        context["nvidia"], context["hybrid"], context["support"]
+    );
     let states = system::scan_settings(run).unwrap();
+    for (id, s) in states.as_object().unwrap() {
+        println!(
+            "{id}: enabled={} available={} {}",
+            s["enabled"],
+            s["available"],
+            s.get("reason").and_then(Value::as_str).unwrap_or_default()
+        );
+    }
     assert!(states.as_object().unwrap().len() >= 28);
     assert!(states
         .as_object()

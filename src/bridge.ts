@@ -1,12 +1,13 @@
 // Connects the interface to the Tauri backend through the same NativeBridge
 // shape the app already uses. The browser test fixture installs its own bridge.
 import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { check, type Update } from '@tauri-apps/plugin-updater';
 import { relaunch } from '@tauri-apps/plugin-process';
 import { evaluateCheckup } from '../shared/checkup.mjs';
 import { APP_VERSION } from '../shared/version.mjs';
-import type { Checkup, CloseAppsResult, NativeBridge, NativeResult, NetworkResult, SessionApp, Status, UpdateInfo } from './types';
+import type { Checkup, CloseAppsResult, DisplayTrial, NativeBridge, NativeResult, NetworkResult, SessionApp, Status, UpdateInfo } from './types';
 
 const message = (error: unknown, fallback = 'The operation could not be completed.') =>
   typeof error === 'string' ? error : error instanceof Error && error.message ? error.message : fallback;
@@ -35,6 +36,12 @@ export function createTauriBridge(): NativeBridge {
     closeApps: (tokens: string[]) => call<CloseAppsResult>('close_apps', { tokens }),
     apply: (ids: string[]) => call<unknown>('apply', { ids }),
     restore: (id: string) => call<unknown>('restore', { id }),
+    // If this never reaches the interface, nobody answers and the rate switches back.
+    onDisplayTrial(show: (trial: DisplayTrial) => void) {
+      const stop = listen<DisplayTrial>('display-trial', event => show(event.payload));
+      return () => { void stop.then(unlisten => unlisten()); };
+    },
+    answerDisplayTrial: (keep: boolean) => call<void>('answer_display_trial', { keep }),
     network: (target: string) => call<NetworkResult>('network', { target }),
     openSettings: (id: string) => call<void>('open_settings', { id }),
     openSource: (id: string) => call<void>('open_source', { id }),

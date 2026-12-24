@@ -6,8 +6,8 @@ use crate::catalog::{
 };
 use crate::js::{array, get, get_str};
 use crate::ops::{
-    equal_operations, game_recovery_definitions, materialize_operations, operations_for,
-    validate_backup_operations,
+    equal_operations, game_recovery_definitions, matches_restored, materialize_operations,
+    operations_for, restore_order, validate_backup_operations,
 };
 use crate::scripts::build_write_script;
 use serde_json::{json, Value};
@@ -20,6 +20,15 @@ pub trait Adapter: Send + Sync {
     /// Resolves supported operations for the selected tweaks on this PC.
     fn resolve(&self, selected: &[Tweak]) -> Result<Vec<Value>, String> {
         operations_for(selected, &json!({}))
+    }
+    /// Puts saved values back.
+    fn undo(&self, operations: &[Value]) -> Result<(), String> {
+        self.write(operations)
+    }
+    /// Why a saved setting cannot be put back, such as uninstalled software or an
+    /// unplugged monitor. It is skipped so it never blocks this or older backups.
+    fn unrestorable(&self, _operation: &Value) -> Option<&'static str> {
+        None
     }
 }
 
@@ -180,6 +189,10 @@ impl Engine {
     pub fn apply(&self, ids: &Value) -> Result<Value, String> {
         self.exclusive(|| {
             let selected = validate_tweak_ids(ids)?;
+            // Other tweaks can depend on the rate, and declining it must not undo them.
+            if selected.len() > 1 && selected.iter().any(|t| t.refresh_rate) {
+                return Err("Change the refresh rate on its own.".into());
+            }
             self.apply_selected(&selected)
         })
     }
@@ -234,8 +247,8 @@ impl Engine {
             Err(error) => {
                 history[index]["error"] = json!(error);
                 let rollback = (|| -> Result<(), String> {
-                    self.adapter.write(&before)?;
-                    if !equal_operations(&before, &self.adapter.read(&before)?)? {
+                    self.adapter.undo(&restore_order(&before))?;
+                    if !matches_restored(&before, &self.adapter.read(&before)?)? {
                         return Err("Rollback verification failed".into());
                     }
                     Ok(())
@@ -284,19 +297,40 @@ impl Engine {
                     return Err("The backup does not match its original tweak definitions.".into());
                 }
             }
-            let original = array(get(&entry, "before")).unwrap().clone();
+            let mut original = array(get(&entry, "before")).unwrap().clone();
             build_write_script(&original)?;
+            let mut skipped: Vec<&str> = Vec::new();
+            original.retain(|o| match self.adapter.unrestorable(o) {
+                Some(reason) => {
+                    if !skipped.contains(&reason) {
+                        skipped.push(reason);
+                    }
+                    false
+                }
+                None => true,
+            });
             history[index]["status"] = json!("recovery-needed");
             atomic_json(&self.file, &Value::Array(history.clone()))?;
-            self.adapter.write(&original)?;
-            let current = self.adapter.read(&original)?;
-            if !equal_operations(&original, &current)? {
-                return Err("Some original values could not be restored. The backup has been kept; retry Recovery.".into());
+            if !original.is_empty() {
+                self.adapter.undo(&restore_order(&original))?;
+                let current = self.adapter.read(&original)?;
+                if !matches_restored(&original, &current)? {
+                    return Err("Some original values could not be restored. The backup has been kept; retry Recovery.".into());
+                }
             }
             history[index]["status"] = json!("restored");
             history[index]["restoredAt"] = json!(now_iso());
             atomic_json(&self.file, &Value::Array(history.clone()))?;
-            Ok(history[index].clone())
+            let mut result = history[index].clone();
+            if !skipped.is_empty() {
+                let done = if original.is_empty() {
+                    ""
+                } else {
+                    "Original settings restored and verified. "
+                };
+                result["message"] = json!(format!("{done}{}", skipped.join(" ")));
+            }
+            Ok(result)
         })
     }
 }
