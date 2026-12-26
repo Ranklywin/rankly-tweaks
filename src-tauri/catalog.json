@@ -1,5 +1,5 @@
 {
-  "version": "1.3.0",
+  "version": "1.4.0",
   "tweaks": [
     {
       "id": "gaming-optimization",
@@ -67,7 +67,14 @@
     {
       "id": "high-performance",
       "name": "Gaming power plan",
+      "hardware": "non-dual-x3d",
       "power": "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c"
+    },
+    {
+      "id": "x3d-balanced",
+      "name": "Ryzen X3D power plan",
+      "hardware": "dual-x3d",
+      "power": "381b4222-f694-41f0-9685-ff5bb260df2e"
     },
     {
       "id": "mouse-acceleration",
@@ -586,7 +593,10 @@
       "admin": true,
       "minBuild": 10240,
       "wifiSetting": {
-        "keyword": "uAPSD",
+        "keyword": "uAPSDSupport",
+        "otherKeywords": [
+          "uAPSD"
+        ],
         "target": "Disabled"
       }
     },
@@ -598,6 +608,26 @@
       "wifiSetting": {
         "keyword": "BgScanGlobalBlocking",
         "target": "On Good RSSI"
+      }
+    },
+    {
+      "id": "wifi-5ghz",
+      "name": "Prefer 5 GHz Wi-Fi",
+      "admin": true,
+      "minBuild": 10240,
+      "hardware": "wifi-band",
+      "wifiSetting": {
+        "keyword": "RoamingPreferredBandType",
+        "target": "3. Prefer 5GHz band",
+        "otherLabels": [
+          "3. Prefer 5.2GHz band",
+          "Prefer 5GHz band",
+          "Prefer 5.2GHz band"
+        ],
+        "from": [
+          "1. No Preference",
+          "No Preference"
+        ]
       }
     },
     {
@@ -697,6 +727,13 @@
       ]
     },
     {
+      "id": "monitor-sound-awake",
+      "name": "Monitor and TV sound fix",
+      "admin": true,
+      "hardware": "audio-idle",
+      "audioIdle": true
+    },
+    {
       "id": "hdd-readiness",
       "name": "Keep game drives ready",
       "admin": true,
@@ -717,6 +754,18 @@
         "WSearch",
         "SysMain",
         "DiagTrack"
+      ]
+    },
+    {
+      "id": "intel-usage-off",
+      "name": "Intel usage reporting off",
+      "admin": true,
+      "hardware": "intel-usage",
+      "services": [
+        "Intel(R) SUR QC SAM",
+        "USER_ESRV_SVC_QUEENCREEK",
+        "SystemUsageReportSvc_QUEENCREEK",
+        "ESRV_SVC_QUEENCREEK"
       ]
     },
     {
@@ -906,7 +955,14 @@
     {
       "id": "high-performance",
       "name": "Gaming power plan",
+      "hardware": "non-dual-x3d",
       "power": "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c"
+    },
+    {
+      "id": "x3d-balanced",
+      "name": "Ryzen X3D power plan",
+      "hardware": "dual-x3d",
+      "power": "381b4222-f694-41f0-9685-ff5bb260df2e"
     },
     {
       "id": "mouse-acceleration",
@@ -1425,7 +1481,10 @@
       "admin": true,
       "minBuild": 10240,
       "wifiSetting": {
-        "keyword": "uAPSD",
+        "keyword": "uAPSDSupport",
+        "otherKeywords": [
+          "uAPSD"
+        ],
         "target": "Disabled"
       }
     },
@@ -1437,6 +1496,26 @@
       "wifiSetting": {
         "keyword": "BgScanGlobalBlocking",
         "target": "On Good RSSI"
+      }
+    },
+    {
+      "id": "wifi-5ghz",
+      "name": "Prefer 5 GHz Wi-Fi",
+      "admin": true,
+      "minBuild": 10240,
+      "hardware": "wifi-band",
+      "wifiSetting": {
+        "keyword": "RoamingPreferredBandType",
+        "target": "3. Prefer 5GHz band",
+        "otherLabels": [
+          "3. Prefer 5.2GHz band",
+          "Prefer 5GHz band",
+          "Prefer 5.2GHz band"
+        ],
+        "from": [
+          "1. No Preference",
+          "No Preference"
+        ]
       }
     },
     {
@@ -1536,6 +1615,13 @@
       ]
     },
     {
+      "id": "monitor-sound-awake",
+      "name": "Monitor and TV sound fix",
+      "admin": true,
+      "hardware": "audio-idle",
+      "audioIdle": true
+    },
+    {
       "id": "hdd-readiness",
       "name": "Keep game drives ready",
       "admin": true,
@@ -1556,6 +1642,18 @@
         "WSearch",
         "SysMain",
         "DiagTrack"
+      ]
+    },
+    {
+      "id": "intel-usage-off",
+      "name": "Intel usage reporting off",
+      "admin": true,
+      "hardware": "intel-usage",
+      "services": [
+        "Intel(R) SUR QC SAM",
+        "USER_ESRV_SVC_QUEENCREEK",
+        "SystemUsageReportSvc_QUEENCREEK",
+        "ESRV_SVC_QUEENCREEK"
       ]
     },
     {
@@ -1923,6 +2021,10 @@
       "source": "https://learn.microsoft.com/en-us/windows/win32/coreaudio/stream-attenuation"
     },
     {
+      "id": "x3d-balanced",
+      "source": "https://gamersnexus.net/cpus/amd-ryzen-9-9950x-cpu-review-benchmarks-vs-7950x-9700x-14900k-more"
+    },
+    {
       "id": "keyboard-shortcuts",
       "source": "https://learn.microsoft.com/en-us/windows/win32/dxtecharts/disabling-shortcut-keys-in-games"
     },
@@ -2015,6 +2117,10 @@
       "source": "https://www.intel.com/content/www/us/en/support/articles/000005585/wireless/legacy-intel-wireless-products.html"
     },
     {
+      "id": "wifi-5ghz",
+      "source": "https://www.intel.com/content/www/us/en/support/articles/000005585/wireless/legacy-intel-wireless-products.html"
+    },
+    {
       "id": "network-suite-off",
       "source": "https://support.riotgames.com/en-us/riot/connectivity/disable-killer-network-service"
     },
@@ -2029,6 +2135,14 @@
     {
       "id": "bluetooth-stereo",
       "source": "https://learn.microsoft.com/en-us/windows-hardware/drivers/bluetooth/bluetooth-classic-audio"
+    },
+    {
+      "id": "monitor-sound-awake",
+      "source": "https://learn.microsoft.com/en-us/windows-hardware/drivers/audio/audio-device-class-inactivity-timer-implementation"
+    },
+    {
+      "id": "intel-usage-off",
+      "source": "https://www.intel.com/content/www/us/en/support/articles/000038259/software/software-applications.html"
     },
     {
       "id": "chrome-memory-saver",
@@ -2267,12 +2381,28 @@
       "target": "No SMPS"
     },
     "wifi-uapsd": {
-      "keyword": "uAPSD",
+      "keyword": "uAPSDSupport",
+      "otherKeywords": [
+        "uAPSD"
+      ],
       "target": "Disabled"
     },
     "wifi-scan-spikes": {
       "keyword": "BgScanGlobalBlocking",
       "target": "On Good RSSI"
+    },
+    "wifi-5ghz": {
+      "keyword": "RoamingPreferredBandType",
+      "target": "3. Prefer 5GHz band",
+      "otherLabels": [
+        "3. Prefer 5.2GHz band",
+        "Prefer 5GHz band",
+        "Prefer 5.2GHz band"
+      ],
+      "from": [
+        "1. No Preference",
+        "No Preference"
+      ]
     }
   },
   "keyboardShortcuts": [

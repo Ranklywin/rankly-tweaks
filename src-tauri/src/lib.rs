@@ -12,6 +12,7 @@ pub mod ps;
 pub mod scripts;
 pub mod support;
 pub mod system;
+pub mod wifi;
 pub mod win;
 
 use apps::SessionApps;

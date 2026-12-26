@@ -39,9 +39,28 @@ pub fn windows_key_map() -> Vec<u8> {
         .collect()
 }
 
+/// `{1}.HDAUDIO\FUNC_01&VEN_10DE...` without the number Windows puts in front.
+/// Only PC and monitor (HD Audio) devices use the driver's sleep timer.
+pub fn hd_audio_instance(text: &str) -> Option<&str> {
+    let instance = text.split_once("}.").map_or(text, |(_, rest)| rest);
+    instance
+        .to_uppercase()
+        .starts_with(r"HDAUDIO\")
+        .then_some(instance)
+}
+
+/// The registry key holding one sound device's driver settings.
+fn audio_class_key(path: &str) -> Option<&str> {
+    path.strip_prefix(r"HKLM:\")?
+        .strip_suffix(r"\PowerSettings")
+}
+
 #[cfg(windows)]
 mod native {
     use super::*;
+    use windows_sys::core::GUID;
+    use windows_sys::Win32::Foundation::LocalFree;
+    use windows_sys::Win32::System::Power::{PowerGetActiveScheme, PowerReadACValueIndex};
     use windows_sys::Win32::System::Registry::{
         RegCloseKey, RegEnumKeyExW, RegGetValueW, RegOpenKeyExW, HKEY, HKEY_CURRENT_USER,
         HKEY_LOCAL_MACHINE, KEY_READ, REG_BINARY, REG_DWORD, REG_SZ, RRF_RT_REG_BINARY,
@@ -203,6 +222,68 @@ mod native {
         })
     }
 
+    /// The hardware behind a saved sound-device path, or None once it is gone.
+    pub fn audio_device(path: &str) -> Option<String> {
+        text(MACHINE, audio_class_key(path)?, "MatchingDeviceId")
+    }
+
+    /// Active PC and monitor sound outputs whose driver has a plugged-in sleep timer.
+    fn audio_idle() -> Vec<Value> {
+        const RENDER: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\Render";
+        const INSTANCE: &str = "{b3f8fa53-0004-438e-9003-51a46e139bfc},2";
+        const CLASS: &str = r"SYSTEM\CurrentControlSet\Control\Class";
+        let mut out: Vec<Value> = Vec::new();
+        for id in subkeys(MACHINE, RENDER) {
+            let endpoint = format!(r"{RENDER}\{id}");
+            if dword(MACHINE, &endpoint, "DeviceState") != Some(1) {
+                continue;
+            }
+            let found = (|| {
+                let instance = text(MACHINE, &format!(r"{endpoint}\Properties"), INSTANCE)?;
+                let instance = hd_audio_instance(&instance)?;
+                let enumerated = format!(r"SYSTEM\CurrentControlSet\Enum\{instance}");
+                let driver = text(MACHINE, &enumerated, "Driver")?.to_lowercase();
+                let settings = format!(r"{CLASS}\{driver}\PowerSettings");
+                let (kind, data) = read(MACHINE, &settings, crate::ops::AUDIO_IDLE_NAME)?;
+                let (kind, value) = match kind {
+                    REG_BINARY => ("Binary", json!(data)),
+                    REG_DWORD => ("DWord", json!(u32::from_le_bytes(data.try_into().ok()?))),
+                    _ => return None,
+                };
+                let path = format!(r"HKLM:\{settings}");
+                let device = audio_device(&path)?;
+                Some(json!({"path": path, "device": device, "kind": kind, "value": value}))
+            })();
+            // One device can offer several outputs.
+            out.extend(found.filter(|d| !out.iter().any(|o| o["path"] == d["path"])));
+        }
+        out
+    }
+
+    /// The active power plan and its type: 0 power saver, 1 high performance, 2 balanced.
+    fn active_plan() -> Option<(String, Option<u32>)> {
+        const NO_SUBGROUP: GUID = GUID::from_u128(0xfea3413e_7e05_4911_9a71_700331f1c294);
+        const PLAN_TYPE: GUID = GUID::from_u128(0x245d8541_3943_4422_b025_13a784f679b7);
+        let mut active: *mut GUID = std::ptr::null_mut();
+        // SAFETY: valid out-pointers; Windows allocates the plan ID and it is freed once.
+        unsafe {
+            if PowerGetActiveScheme(std::ptr::null_mut(), &mut active) != 0 || active.is_null() {
+                return None;
+            }
+            let plan = *active;
+            LocalFree(active.cast());
+            let mut kind = 0u32;
+            let status = PowerReadACValueIndex(
+                std::ptr::null_mut(),
+                &plan,
+                &NO_SUBGROUP,
+                &PLAN_TYPE,
+                &mut kind,
+            );
+            Some((crate::wifi::guid_text(&plan), (status == 0).then_some(kind)))
+        }
+    }
+
     pub fn probe() -> Value {
         const KEYBOARD: &str = r"SYSTEM\CurrentControlSet\Control\Keyboard Layout";
         const UPDATE: &str = r"SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU";
@@ -225,7 +306,13 @@ mod native {
         ]
         .iter()
         .any(|name| dword(MACHINE, UPDATE, name) == Some(1));
+        let plan = active_plan();
         json!({
+            "plan": plan.as_ref().map(|p| &p.0),
+            "planType": plan.as_ref().and_then(|p| p.1),
+            "cacheDriver": open(MACHINE, r"SYSTEM\CurrentControlSet\Services\amd3dvcache").is_some(),
+            "audioIdle": audio_idle(),
+            "wifiBands": crate::wifi::bands(),
             "keyboardLayouts": layouts,
             "windowsKeyFree": windows_key_free(map.as_deref(), extended, &windows_key_map()),
             "chrome": chrome(),
@@ -246,7 +333,7 @@ mod native {
 }
 
 #[cfg(windows)]
-pub use native::{probe, service_installed};
+pub use native::{audio_device, probe, service_installed};
 
 #[cfg(not(windows))]
 pub fn probe() -> Value {
@@ -256,4 +343,9 @@ pub fn probe() -> Value {
 #[cfg(not(windows))]
 pub fn service_installed(_name: &str) -> bool {
     true
+}
+
+#[cfg(not(windows))]
+pub fn audio_device(path: &str) -> Option<String> {
+    audio_class_key(path).map(String::from)
 }

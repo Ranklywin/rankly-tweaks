@@ -22,6 +22,16 @@ static PRO: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)^(Professional|Enterprise|Education|IoTEnterprise)").unwrap()
 });
 static X3D: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)X3D").unwrap());
+/// Ryzen processors with extra cache on only one of two core groups. The 9950X3D2
+/// has it on both, so it does not match.
+static DUAL_X3D: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)\b(?:(?:79|99)[05]0X3D|(?:7945|9955)HX3D)\b").unwrap());
+/// The power settings of one sound device: Windows' MEDIA class and its number.
+static AUDIO_IDLE_PATH: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Class\\\{4d36e96c-e325-11ce-bfc1-08002be10318\}\\[0-9]{4}\\PowerSettings$").unwrap()
+});
+pub const AUDIO_IDLE_NAME: &str = "PerformanceIdleTime";
+const BALANCED_PLAN: &str = "381b4222-f694-41f0-9685-ff5bb260df2e";
 static DRIVE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^[a-z]:\\").unwrap());
 static EXE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\.exe$").unwrap());
 static BAD_PART: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"[\x00-\x1f<>:"/|?*]"#).unwrap());
@@ -66,9 +76,17 @@ pub fn valid_wifi_value(o: Option<&Value>) -> bool {
         && !CONTROL.is_match(label)
 }
 
+/// Whether a driver label is the choice this switch sets, or another driver's name for it.
+fn is_wifi_target(setting: &WifiSetting, label: Option<&Value>) -> bool {
+    let label = wifi_label(label);
+    std::iter::once(&setting.target)
+        .chain(&setting.other_labels)
+        .any(|t| t.trim().to_lowercase() == label)
+}
+
 pub fn wifi_target(setting: &WifiSetting, property: &Value) -> Option<Value> {
     if !truthy(Some(property))
-        || get_str(property, "keyword") != Some(setting.keyword.as_str())
+        || !get_str(property, "keyword").is_some_and(|k| setting.has_keyword(k))
         || !is_intel_wifi_id(get(property, "deviceId"))
         || get(property, "available") != Some(&Value::Bool(true))
         || get(property, "up") != Some(&Value::Bool(true))
@@ -104,11 +122,104 @@ pub fn wifi_target(setting: &WifiSetting, property: &Value) -> Option<Value> {
     }) {
         return None;
     }
-    let target = setting.target.trim().to_lowercase();
+    let label = get(property, "label");
+    if !setting.from.is_empty()
+        && !is_wifi_target(setting, label)
+        && !setting
+            .from
+            .iter()
+            .any(|f| f.trim().to_lowercase() == wifi_label(label))
+    {
+        return None;
+    }
     choices
         .iter()
-        .find(|c| wifi_label(get(c, "label")) == target)
+        .find(|c| is_wifi_target(setting, get(c, "label")))
         .cloned()
+}
+
+/// Why preferring 5 GHz would not help this PC right now, from wifi.rs. A PC that
+/// already has the setting keeps showing it as on.
+fn wifi_band_reason(t: &Tweak, context: &Value) -> &'static str {
+    let Some(setting) = &t.wifi_setting else {
+        return "";
+    };
+    let properties = array(get(context, "wifiProperties"));
+    let adapters: Vec<&Value> = properties
+        .into_iter()
+        .flatten()
+        .filter(|p| wifi_target(setting, p).is_some())
+        .collect();
+    if adapters
+        .iter()
+        .any(|p| is_wifi_target(setting, get(p, "label")))
+    {
+        return "";
+    }
+    let bands = get(context, "support").and_then(|s| get(s, "wifiBands"));
+    let any = |state: &str| {
+        adapters.iter().any(|p| {
+            let id = get_str(p, "adapter").unwrap_or_default().to_lowercase();
+            bands.and_then(|b| get_str(b, &id)) == Some(state)
+        })
+    };
+    if any("slow") {
+        ""
+    } else if any("fast") {
+        "Already on 5 GHz or 6 GHz Wi-Fi"
+    } else if any("single") {
+        "No strong 5 GHz signal from your Wi-Fi network"
+    } else {
+        "Windows did not share your Wi-Fi band. Location access may be off"
+    }
+}
+
+// --- Sound devices ----------------------------------------------------------------
+
+/// A sleep timer as drivers store it: four bytes, or a DWORD. Zero means never.
+fn valid_audio_idle(o: &Value) -> bool {
+    match get_str(o, "kind") {
+        Some("Binary") => array(get(o, "value")).is_some_and(|b| {
+            b.len() == 4 && b.iter().all(|v| v.as_u64().is_some_and(|n| n <= 255))
+        }),
+        Some("DWord") => nvidia_value(get(o, "value")).is_some(),
+        _ => false,
+    }
+}
+
+fn is_audio_idle(o: &Value) -> bool {
+    get_str(o, "type") == Some("registry")
+        && get_str(o, "name") == Some(AUDIO_IDLE_NAME)
+        && get_str(o, "path").is_some_and(|p| AUDIO_IDLE_PATH.is_match(p))
+}
+
+fn audio_idle_off(kind: Option<&str>) -> Value {
+    if kind == Some("DWord") {
+        json!(0)
+    } else {
+        json!([0, 0, 0, 0])
+    }
+}
+
+/// One change per active sound device that has a sleep timer, from support.rs.
+/// `device` names the hardware, because Windows can reuse the number in the path.
+fn audio_idle_operations(context: &Value) -> Vec<Value> {
+    let devices = get(context, "support").and_then(|s| array(get(s, "audioIdle")));
+    devices
+        .into_iter()
+        .flatten()
+        .filter_map(|d| {
+            let o = obj(vec![
+                ("type", json!("registry")),
+                ("path", get(d, "path")?.clone()),
+                ("name", json!(AUDIO_IDLE_NAME)),
+                ("value", audio_idle_off(get_str(d, "kind"))),
+                ("kind", get(d, "kind")?.clone()),
+                ("device", get(d, "device")?.clone()),
+            ]);
+            (is_audio_idle(&o) && valid_audio_idle(d)).then_some(o)
+        })
+        .collect()
 }
 
 // --- Keyboard (shared/keyboard-settings.mjs) --------------------------------------
@@ -550,6 +661,10 @@ fn raw_operations_for(selected: &[Tweak], context: &Value) -> Result<Vec<Value>,
             out.extend(refresh_operation(context));
             continue;
         }
+        if t.audio_idle {
+            out.extend(audio_idle_operations(context));
+            continue;
+        }
         for r in t.operations.iter().flatten() {
             let mut pairs = vec![
                 ("type", json!("registry")),
@@ -677,7 +792,33 @@ fn support_reason(hw: Option<&str>, support: Option<&Value>) -> &'static str {
         Some("update-restarts") if !no("updateRestartPolicy") => {
             "Another Windows Update policy already controls restarts"
         }
+        Some("audio-idle")
+            if array(value("audioIdle")).is_none_or(|devices| devices.is_empty()) =>
+        {
+            "No active monitor, TV, or PC audio device with a sleep timer"
+        }
         _ => "",
+    }
+}
+
+/// Core parking on two-group X3D processors needs AMD's driver and a Balanced plan.
+fn dual_x3d_reason(cpu: &str, support: Option<&Value>) -> &'static str {
+    const BALANCED_TYPE: u64 = 2;
+    let value = |k: &str| support.and_then(|s| get(s, k));
+    if !DUAL_X3D.is_match(cpu) {
+        return "Requires a 12- or 16-core Ryzen X3D processor";
+    }
+    if value("cacheDriver") != Some(&Value::Bool(true)) {
+        return "Install the AMD chipset driver first";
+    }
+    if value("plan").and_then(Value::as_str) == Some(BALANCED_PLAN) {
+        return "";
+    }
+    match value("planType").and_then(Value::as_u64) {
+        // AMD and PC makers ship their own Balanced plans; those work too.
+        Some(BALANCED_TYPE) => "Your power plan is already a Balanced type",
+        Some(_) => "",
+        None => "Your power plan type could not be read",
     }
 }
 
@@ -714,6 +855,12 @@ pub fn unavailable_reason(t: &Tweak, context: &Value) -> Result<String, String> 
     if t.wifi_setting.is_some() && operations_for(single, context)?.is_empty() {
         return Ok("No connected Intel Wi-Fi adapter with verified driver choices (English labels required)".into());
     }
+    if t.hardware.as_deref() == Some("wifi-band") {
+        let reason = wifi_band_reason(t, context);
+        if !reason.is_empty() {
+            return Ok(reason.into());
+        }
+    }
     let edition = get(context, "edition");
     let edition = if truthy(edition) {
         js_string(edition)
@@ -736,10 +883,12 @@ pub fn unavailable_reason(t: &Tweak, context: &Value) -> Result<String, String> 
         return Ok(missing.into());
     }
     if t.services.is_some() && operations_for(single, context)?.is_empty() {
-        return Ok(if hw == Some("network-suite") {
-            "Killer, Intel Connectivity Performance Suite, or SmartByte was not detected"
-        } else {
-            "No available optional services"
+        return Ok(match hw {
+            Some("network-suite") => {
+                "Killer, Intel Connectivity Performance Suite, or SmartByte was not detected"
+            }
+            Some("intel-usage") => "Intel Computing Improvement Program was not detected",
+            _ => "No available optional services",
         }
         .into());
     }
@@ -820,6 +969,17 @@ pub fn unavailable_reason(t: &Tweak, context: &Value) -> Result<String, String> 
     };
     if hw == Some("non-x3d") && X3D.is_match(&cpu) {
         return Ok("Preserves Ryzen X3D core scheduling".into());
+    }
+    if hw == Some("non-dual-x3d") && DUAL_X3D.is_match(&cpu) {
+        return Ok(
+            "Your Ryzen X3D needs the Balanced plan to keep games on its faster cores".into(),
+        );
+    }
+    if hw == Some("dual-x3d") {
+        let reason = dual_x3d_reason(&cpu, get(context, "support"));
+        if !reason.is_empty() {
+            return Ok(reason.into());
+        }
     }
     if let Some(power) = &t.power {
         let included = match get(context, "plans") {
@@ -1093,7 +1253,7 @@ pub fn allowed_operation(o: &Value, definitions: &[Tweak]) -> bool {
                 && definitions.iter().any(|t| {
                     t.wifi_setting
                         .as_ref()
-                        .is_some_and(|w| get_str(o, "keyword") == Some(w.keyword.as_str()))
+                        .is_some_and(|w| get_str(o, "keyword").is_some_and(|k| w.has_keyword(k)))
                 })
         }
         Some("keyboard-shortcut") => definitions.iter().any(|t| {
@@ -1138,6 +1298,8 @@ pub fn allowed_operation(o: &Value, definitions: &[Tweak]) -> bool {
                     && t.game_path
                         .as_ref()
                         .is_none_or(|p| get_str(o, "name") == Some(p.as_str()))
+            } else if t.audio_idle {
+                is_audio_idle(o)
             } else {
                 t.operations.as_ref().is_some_and(|list| {
                     list.iter().any(|s| {
@@ -1221,8 +1383,7 @@ pub fn validate_backup_operations(entry: &Value, definitions: &[Tweak]) -> Resul
                                 array(get(changed, "value")).and_then(|v| v.first()),
                                 get(&target, "value"),
                             )
-                            || wifi_label(get(changed, "label"))
-                                != setting.target.trim().to_lowercase()
+                            || !is_wifi_target(setting, get(changed, "label"))
                             || get(changed, "requireUp") != Some(&Value::Bool(true))
                             || truthy(get(changed, "transform"))
                     }
@@ -1319,6 +1480,27 @@ pub fn validate_backup_operations(entry: &Value, definitions: &[Tweak]) -> Resul
                     || truthy(get(&changed, "transform"))
                 {
                     return Err("The NVIDIA backup contains an unexpected change.".into());
+                }
+            }
+        }
+        if t.audio_idle {
+            for original in before.iter().filter(|o| allowed_operation(o, only)) {
+                let key = operation_key(original)?;
+                let changed = after
+                    .iter()
+                    .find(|o| operation_key(o).is_ok_and(|k| k == key));
+                let device = get_str(original, "device").filter(|d| !d.is_empty());
+                let ok = device.is_some()
+                    && get(original, "exists") == Some(&Value::Bool(true))
+                    && valid_audio_idle(original)
+                    && changed.is_some_and(|c| {
+                        get_str(c, "device") == device
+                            && get_str(c, "kind") == get_str(original, "kind")
+                            && get(c, "value") == Some(&audio_idle_off(get_str(c, "kind")))
+                            && !truthy(get(c, "transform"))
+                    });
+                if !ok {
+                    return Err("The sound device backup contains an unexpected change.".into());
                 }
             }
         }

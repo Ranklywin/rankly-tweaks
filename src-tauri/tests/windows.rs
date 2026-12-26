@@ -33,9 +33,14 @@ fn generated_registry_scripts_apply_and_restore_in_an_isolated_key() {
         "update-hours",
         "driver-updates-off",
         "crash-slowdown-off",
-        "chrome-memory-saver"
+        "chrome-memory-saver",
+        "monitor-sound-awake"
     ]);
-    let after: Vec<Value> = operations_for(&validate_tweak_ids(&ids).unwrap(), &json!({}))
+    const SOUND: &str = r"HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e96c-e325-11ce-bfc1-08002be10318}\0000\PowerSettings";
+    let context = json!({"support": {"audioIdle": [
+        {"path": SOUND, "device": "HDAUDIO\\TEST", "kind": "Binary", "value": [4, 0, 0, 0]}
+    ]}});
+    let after: Vec<Value> = operations_for(&validate_tweak_ids(&ids).unwrap(), &context)
         .unwrap()
         .into_iter()
         .map(|mut o| {
@@ -52,6 +57,10 @@ fn generated_registry_scripts_apply_and_restore_in_an_isolated_key() {
                 let mut o = o.clone();
                 o["value"] = json!("Original string");
                 o["kind"] = json!("String");
+                o
+            } else if o["path"] == SOUND {
+                let mut o = o.clone();
+                o["value"] = json!([4, 0, 0, 0]);
                 o
             } else {
                 json!({"type":"registry","path":o["path"],"name":o["name"],"exists":false})

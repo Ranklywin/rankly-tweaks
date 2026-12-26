@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.4.0
+
+- 4 new tweaks, each with one switch and full undo: Ryzen X3D power plan, Prefer
+  5 GHz Wi-Fi, Intel usage reporting off, and Monitor and TV sound fix.
+- Gaming power plan is no longer offered on 12- and 16-core Ryzen X3D processors,
+  which need the Balanced plan to keep games on their faster cores.
+- Wi-Fi U-APSD compatibility now recognizes the setting in Intel's drivers.
+
 ## 1.3.0
 
 - NVIDIA highest refresh rate: fullscreen games that ask for 60 Hz use your

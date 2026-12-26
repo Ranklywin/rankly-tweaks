@@ -15,8 +15,8 @@ import { APP_VERSION } from '../shared/version.mjs';
 
 const file = new URL('../src-tauri/catalog.json', import.meta.url);
 // Only fields the backend uses; interface copy stays in JavaScript.
-const definition = ({ id, name, admin, minBuild, proOnly, hardware, operations, power, requireAllPowerSettings, powerSettings, networkSettings, services, keyboardShortcuts, wifiSetting, nvidiaSettings, refreshRate }) =>
-  ({ id, name, admin, minBuild, proOnly, hardware, operations, power, requireAllPowerSettings, powerSettings, networkSettings, services, keyboardShortcuts, wifiSetting, nvidiaSettings, refreshRate });
+const definition = ({ id, name, admin, minBuild, proOnly, hardware, operations, power, requireAllPowerSettings, powerSettings, networkSettings, services, keyboardShortcuts, wifiSetting, nvidiaSettings, refreshRate, audioIdle }) =>
+  ({ id, name, admin, minBuild, proOnly, hardware, operations, power, requireAllPowerSettings, powerSettings, networkSettings, services, keyboardShortcuts, wifiSetting, nvidiaSettings, refreshRate, audioIdle });
 const catalog = {
   version: APP_VERSION,
   tweaks: tweaks.map(definition),

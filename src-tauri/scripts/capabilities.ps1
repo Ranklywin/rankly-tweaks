@@ -10,7 +10,7 @@ $scheme=[regex]::Match($active,'[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]
 $planText=(& powercfg.exe /list | Out-String)
 if ($LASTEXITCODE -ne 0) { throw 'Power plan availability could not be read.' }
 $plans=@([regex]::Matches($planText,'[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}') | ForEach-Object { $_.Value.ToLower() })
-$targetPlans=@($scheme,'8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c' | Select-Object -Unique | Where-Object { $plans -contains $_ })
+$targetPlans=@($scheme,'8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c','381b4222-f694-41f0-9685-ff5bb260df2e' | Select-Object -Unique | Where-Object { $plans -contains $_ })
 $powerValues=@(foreach($plan in $targetPlans) {
 __RANKLY_POWER_READS__
 })

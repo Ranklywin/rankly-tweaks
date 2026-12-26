@@ -40,9 +40,25 @@ pub struct NvidiaSetting {
 }
 
 #[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct WifiSetting {
     pub keyword: String,
     pub target: String,
+    /// Names other Intel drivers use for the same setting.
+    #[serde(default)]
+    pub other_keywords: Vec<String>,
+    /// Names other Intel drivers use for the same choice.
+    #[serde(default)]
+    pub other_labels: Vec<String>,
+    /// When set, only a driver still on one of these choices is changed.
+    #[serde(default)]
+    pub from: Vec<String>,
+}
+
+impl WifiSetting {
+    pub fn has_keyword(&self, keyword: &str) -> bool {
+        self.keyword == keyword || self.other_keywords.iter().any(|k| k == keyword)
+    }
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -70,6 +86,9 @@ pub struct Tweak {
     /// Runs the main monitor at its highest refresh rate, after the user confirms it.
     #[serde(default)]
     pub refresh_rate: bool,
+    /// Turns off the plugged-in sleep timer of each active PC or monitor audio device.
+    #[serde(default)]
+    pub audio_idle: bool,
     /// Per-game GPU preference saved by older versions (recovery only).
     #[serde(skip)]
     pub game_preference: bool,
@@ -199,7 +218,8 @@ pub fn wifi_keywords() -> Vec<String> {
     CATALOG
         .wifi_controls
         .values()
-        .filter_map(|v| v.get("keyword").and_then(Value::as_str).map(String::from))
+        .filter_map(|v| serde_json::from_value::<WifiSetting>(v.clone()).ok())
+        .flat_map(|s| std::iter::once(s.keyword).chain(s.other_keywords))
         .collect()
 }
 

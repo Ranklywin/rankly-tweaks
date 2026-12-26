@@ -17,6 +17,14 @@ const BUTTONS: &str = "4f971e89-eebd-4455-a8de-9e59040e7347";
 const POWER_BUTTON: &str = "7648efa3-dd9c-4e3e-b566-50f929386280";
 const SLEEP_BUTTON: &str = "96996bc0-ad50-47ec-923b-6f41874dd9eb";
 const ADAPTER: &str = "11111111-2222-3333-4444-555555555555";
+const HIGH_PERFORMANCE: &str = "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c";
+const NVIDIA_AUDIO: &str = r"HDAUDIO\FUNC_01&VEN_10DE&DEV_00A5";
+/// Preferred Band choices, as the Intel drivers included with Windows name them.
+const BANDS: [&str; 3] = [
+    "1. No Preference",
+    "2. Prefer 2.4GHz band",
+    "3. Prefer 5GHz band",
+];
 const VSYNC: u32 = 0x00A8_79CF;
 const GAME_FILTERS: u32 = 0x1075_D972;
 
@@ -37,12 +45,31 @@ fn full() -> Value {
             power_value(BUTTONS, POWER_BUTTON, 3), power_value(BUTTONS, SLEEP_BUTTON, 1),
         ],
         "services": service_names().iter().map(|n| json!({"name": n, "available": true})).collect::<Vec<_>>(),
-        "wifiProperties": [wifi("BgScanGlobalBlocking", &["Never", "On Good RSSI", "Always"])],
+        "cpu": "AMD Ryzen 9 9950X3D 16-Core Processor",
+        "plans": [SCHEME, HIGH_PERFORMANCE],
+        "wifiProperties": [
+            wifi("BgScanGlobalBlocking", &["Never", "On Good RSSI", "Always"]),
+            wifi("RoamingPreferredBandType", &BANDS),
+        ],
         "nvidia": {"available": true, "display": true, "vrrOn": false},
         "support": {"keyboardLayouts": 2, "windowsKeyFree": true, "chrome": 159, "crashHeap": true,
             "gameFilters": true, "bluetoothAudio": true, "bluetoothCalls": true, "otherMicrophone": true,
-            "updateRestartPolicy": false},
+            "updateRestartPolicy": false,
+            "plan": HIGH_PERFORMANCE, "planType": 1, "cacheDriver": true,
+            "wifiBands": {ADAPTER: "slow"},
+            "audioIdle": [sound("0000", "Binary", json!([4, 0, 0, 0]))]},
     })
+}
+
+/// A sound device as support.rs reports it.
+fn sound(number: &str, kind: &str, value: Value) -> Value {
+    json!({"path": sound_path(number), "device": NVIDIA_AUDIO, "kind": kind, "value": value})
+}
+
+fn sound_path(number: &str) -> String {
+    format!(
+        r"HKLM:\SYSTEM\CurrentControlSet\Control\Class\{{4d36e96c-e325-11ce-bfc1-08002be10318}}\{number}\PowerSettings"
+    )
 }
 
 fn wifi(keyword: &str, labels: &[&str]) -> Value {
@@ -64,7 +91,7 @@ fn reason(id: &str, context: &Value) -> String {
     unavailable_reason(&tweak(id), context).unwrap()
 }
 
-const NEW: [&str; 15] = [
+const NEW: [&str; 19] = [
     "voice-ducking-off",
     "power-button-guard",
     "bluetooth-aac-off",
@@ -80,6 +107,10 @@ const NEW: [&str; 15] = [
     "driver-updates-off",
     "crash-slowdown-off",
     "chrome-memory-saver",
+    "x3d-balanced",
+    "wifi-5ghz",
+    "intel-usage-off",
+    "monitor-sound-awake",
 ];
 
 #[test]
@@ -365,6 +396,66 @@ fn unsupported_pcs_get_a_reason_and_no_change() {
             json!([power_value(BUTTONS, POWER_BUTTON, 3)]),
             "Not exposed by your hardware",
         ),
+        (
+            "x3d-balanced",
+            "/cpu",
+            json!("AMD Ryzen 7 9800X3D 8-Core Processor"),
+            "Requires a 12- or 16-core Ryzen X3D processor",
+        ),
+        (
+            "x3d-balanced",
+            "/support/cacheDriver",
+            json!(false),
+            "Install the AMD chipset driver first",
+        ),
+        (
+            "x3d-balanced",
+            "/support/planType",
+            json!(2),
+            "Your power plan is already a Balanced type",
+        ),
+        (
+            "x3d-balanced",
+            "/support/planType",
+            Value::Null,
+            "Your power plan type could not be read",
+        ),
+        (
+            "x3d-balanced",
+            "/plans",
+            json!([HIGH_PERFORMANCE]),
+            "Power plan unavailable on this PC",
+        ),
+        (
+            "wifi-5ghz",
+            "/support/wifiBands",
+            json!({ADAPTER: "fast"}),
+            "Already on 5 GHz or 6 GHz Wi-Fi",
+        ),
+        (
+            "wifi-5ghz",
+            "/support/wifiBands",
+            json!({ADAPTER: "single"}),
+            "No strong 5 GHz signal from your Wi-Fi network",
+        ),
+        (
+            "wifi-5ghz",
+            "/support/wifiBands",
+            json!({}),
+            "Windows did not share your Wi-Fi band. Location access may be off",
+        ),
+        (
+            "intel-usage-off",
+            "/services",
+            json!([{"name": "WSearch", "available": true}]),
+            "Intel Computing Improvement Program was not detected",
+        ),
+        (
+            "monitor-sound-awake",
+            "/support/audioIdle",
+            json!([]),
+            "No active monitor, TV, or PC audio device with a sleep timer",
+        ),
     ];
     for (id, path, value, expected) in cases {
         assert_eq!(
@@ -385,6 +476,9 @@ fn unsupported_pcs_get_a_reason_and_no_change() {
         "bluetooth-stereo",
         "update-hours",
         "nvidia-filters-off",
+        "x3d-balanced",
+        "wifi-5ghz",
+        "monitor-sound-awake",
     ] {
         assert_ne!(reason(id, &unread), "", "{id}");
     }
@@ -670,10 +764,19 @@ fn fresh(id: &str) -> Vec<Value> {
                 o["value"] = json!(1);
                 Some(o)
             }
-            "wifi-property" => Some(wifi(
-                "BgScanGlobalBlocking",
-                &["Never", "On Good RSSI", "Always"],
-            )),
+            "wifi-property" => full()["wifiProperties"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|p| p["keyword"] == o["keyword"])
+                .cloned(),
+            "power" => Some(json!({"type":"power","value":HIGH_PERFORMANCE})),
+            _ if id == "monitor-sound-awake" => {
+                let mut o = o;
+                o["exists"] = json!(true);
+                o["value"] = json!([4, 0, 0, 0]);
+                Some(o)
+            }
             // Crash protection is the one registry value Windows ships with.
             _ if id == "crash-slowdown-off" => Some(
                 json!({"type":"registry","path":o["path"],"name":o["name"],"exists":true,"value":1,"kind":"DWord"}),
@@ -819,4 +922,242 @@ fn on_demand_services_may_be_running_again_after_a_restore() {
     )
     .unwrap());
     assert!(!matches_restored(&manual, &Value::Null).unwrap());
+}
+
+#[test]
+fn x3d_processors_are_only_ever_offered_the_plan_that_parks_cores() {
+    for (cpu, dual) in [
+        ("AMD Ryzen 9 7900X3D 12-Core Processor", true),
+        ("AMD Ryzen 9 7950X3D 16-Core Processor", true),
+        ("AMD Ryzen 9 9900X3D 12-Core Processor", true),
+        ("AMD Ryzen 9 9950X3D 16-Core Processor", true),
+        ("AMD Ryzen 9 7945HX3D with Radeon Graphics", true),
+        ("AMD Ryzen 9 9955HX3D 16-Core Processor", true),
+        // Extra cache on both core groups, or only one group.
+        ("AMD Ryzen 9 9950X3D2 16-Core Processor", false),
+        ("AMD Ryzen 7 7800X3D 8-Core Processor", false),
+        ("AMD Ryzen 7 9800X3D 8-Core Processor", false),
+        ("AMD Ryzen 5 7600X3D 6-Core Processor", false),
+        ("AMD Ryzen 9 9950X 16-Core Processor", false),
+        ("11th Gen Intel(R) Core(TM) i9-11900K @ 3.50GHz", false),
+    ] {
+        let context = with(full(), "/cpu", json!(cpu));
+        assert_eq!(reason("x3d-balanced", &context).is_empty(), dual, "{cpu}");
+        assert_eq!(
+            reason("high-performance", &context).is_empty(),
+            !dual,
+            "{cpu}"
+        );
+    }
+    // Once Balanced is active the switch reads as on instead of disappearing.
+    let mut applied = with(full(), "/support/plan", json!(SCHEME));
+    applied["support"]["planType"] = json!(2);
+    assert_eq!(reason("x3d-balanced", &applied), "");
+    // High performance applied by an older version can still be undone.
+    let plan = |id: &str| json!({"type":"power","value":id});
+    validate_backup_operations(
+        &json!({"before":[plan(SCHEME)],"after":[plan(HIGH_PERFORMANCE)]}),
+        &[tweak("high-performance")],
+    )
+    .unwrap();
+}
+
+#[test]
+fn balanced_can_be_applied_with_other_power_switches() {
+    let ops = operations_for(&[tweak("x3d-balanced"), tweak("usb-stability")], &full()).unwrap();
+    assert_eq!(ops[0], json!({"type":"power","value":SCHEME}));
+    assert!(ops[1..].iter().all(|o| o["scheme"] == SCHEME));
+    assert_eq!(ops.len(), 3);
+}
+
+#[test]
+fn five_ghz_switch_never_replaces_a_band_somebody_picked() {
+    let band = |labels: &[&str], current: usize| {
+        let mut p = wifi("RoamingPreferredBandType", labels);
+        p["value"] = json!([current.to_string()]);
+        p["label"] = json!(labels[current]);
+        with(full(), "/wifiProperties", json!([p]))
+    };
+    let target = |context: &Value| {
+        operations_for(&[tweak("wifi-5ghz")], context)
+            .unwrap()
+            .first()
+            .map(|o| (o["value"][0].clone(), o["label"].clone()))
+    };
+    assert_eq!(
+        target(&band(&BANDS, 0)),
+        Some((json!("2"), json!("3. Prefer 5GHz band")))
+    );
+    // Older and newer drivers word or number the choices differently.
+    let older = [
+        "1. No Preference",
+        "2. Prefer 2.4GHz band",
+        "3. Prefer 5.2GHz band",
+    ];
+    assert_eq!(target(&band(&older, 0)).unwrap().0, "2");
+    let newer = [
+        "1. No Preference",
+        "2. Prefer 2.4GHz band",
+        "3. Prefer 5GHz band",
+        "4. Prefer 6GHz band",
+    ];
+    assert_eq!(target(&band(&newer, 0)).unwrap().0, "2");
+    for chosen in [1, 3] {
+        assert_eq!(target(&band(&newer, chosen)), None);
+        assert!(!reason("wifi-5ghz", &band(&newer, chosen)).is_empty());
+    }
+    // Already set: shown as on, whatever band the PC is using now.
+    let applied = with(
+        band(&BANDS, 2),
+        "/support/wifiBands",
+        json!({ADAPTER: "fast"}),
+    );
+    assert_eq!(reason("wifi-5ghz", &applied), "");
+}
+
+#[test]
+fn uapsd_switch_works_with_the_name_intel_drivers_use() {
+    let choices = ["Enabled", "Disabled"];
+    for keyword in ["uAPSDSupport", "uAPSD"] {
+        let context = with(full(), "/wifiProperties", json!([wifi(keyword, &choices)]));
+        assert_eq!(reason("wifi-uapsd", &context), "", "{keyword}");
+        let after = operations_for(&[tweak("wifi-uapsd")], &context).unwrap();
+        assert_eq!(after[0]["keyword"], keyword);
+        // Backups made under either name restore.
+        validate_backup_operations(
+            &json!({"before":[wifi(keyword, &choices)],"after":after}),
+            &[tweak("wifi-uapsd")],
+        )
+        .unwrap();
+        assert!(capabilities_script().contains(&format!("'{keyword}'")));
+    }
+}
+
+#[test]
+fn wifi_band_check_only_flags_a_strong_faster_signal() {
+    use rankly_tweaks_lib::wifi::{band_state, Radio};
+    let radio = |id: u8, name: &str, khz: u32, dbm: i32| Radio {
+        bssid: [id; 6],
+        ssid: name.as_bytes().to_vec(),
+        khz,
+        dbm,
+    };
+    let home = radio(1, "Home", 2_437_000, -50);
+    let state = |others: &[Radio], me: u8| {
+        let mut all = vec![home.clone()];
+        all.extend_from_slice(others);
+        band_state([me; 6], &all)
+    };
+    assert_eq!(state(&[radio(2, "Home", 5_180_000, -60)], 1), Some("slow"));
+    assert_eq!(
+        state(&[radio(2, "Home", 5_180_000, -82)], 1),
+        Some("single")
+    ); // too weak
+    assert_eq!(
+        state(&[radio(2, "Guest", 5_180_000, -40)], 1),
+        Some("single")
+    ); // another network
+    assert_eq!(
+        state(&[radio(2, "Home", 5_975_000, -40)], 1),
+        Some("single")
+    ); // 6 GHz only
+    assert_eq!(state(&[radio(2, "Home", 5_180_000, -60)], 2), Some("fast"));
+    assert_eq!(state(&[radio(2, "Home", 5_975_000, -60)], 2), Some("fast"));
+    assert_eq!(state(&[], 9), None); // the connected radio is not listed
+                                     // Two hidden networks share an empty name without being the same network.
+    let hidden = [radio(1, "", 2_437_000, -50), radio(2, "", 5_180_000, -40)];
+    assert_eq!(band_state([1; 6], &hidden), Some("single"));
+}
+
+#[test]
+fn sound_switch_only_touches_the_plugged_in_timer_of_sound_devices() {
+    let context = with(
+        full(),
+        "/support/audioIdle",
+        json!([
+            sound("0000", "Binary", json!([4, 0, 0, 0])),
+            sound("0003", "DWord", json!(30)),
+        ]),
+    );
+    let ops = operations_for(&[tweak("monitor-sound-awake")], &context).unwrap();
+    assert_eq!(
+        ops,
+        vec![
+            json!({"type":"registry","path":sound_path("0000"),"name":"PerformanceIdleTime",
+                "value":[0,0,0,0],"kind":"Binary","device":NVIDIA_AUDIO}),
+            json!({"type":"registry","path":sound_path("0003"),"name":"PerformanceIdleTime",
+                "value":0,"kind":"DWord","device":NVIDIA_AUDIO}),
+        ]
+    );
+    assert!(build_write_script(&ops).is_ok());
+    // Nothing next to it can be written: other classes, other values, or odd paths.
+    let write = |path: String, name: &str| {
+        build_write_script(&[json!({"type":"registry","path":path,"name":name,
+            "value":[0,0,0,0],"kind":"Binary","exists":true})])
+    };
+    for (path, name) in [
+        (sound_path("0000"), "IdlePowerState"),
+        (sound_path("0000"), "ConservationIdleTime"),
+        (sound_path("00000"), "PerformanceIdleTime"),
+        (sound_path(r"0000\..\0001"), "PerformanceIdleTime"),
+        (
+            sound_path("0000").replace("4d36e96c", "4d36e968"),
+            "PerformanceIdleTime",
+        ),
+    ] {
+        assert!(write(path.clone(), name).is_err(), "{path} {name}");
+    }
+
+    let original = |device: Value, value: Value| {
+        let mut o = ops[0].clone();
+        o["exists"] = json!(true);
+        o["device"] = device;
+        o["value"] = value;
+        o
+    };
+    let check = |before: Value, after: Value| {
+        validate_backup_operations(
+            &json!({"before":[before],"after":[after]}),
+            &[tweak("monitor-sound-awake")],
+        )
+    };
+    let off = original(json!(NVIDIA_AUDIO), json!([0, 0, 0, 0]));
+    let on = original(json!(NVIDIA_AUDIO), json!([4, 0, 0, 0]));
+    check(on.clone(), off.clone()).unwrap();
+    // No hardware name, different hardware, or a value Rankly never writes.
+    assert!(check(original(Value::Null, json!([4, 0, 0, 0])), off.clone()).is_err());
+    assert!(check(
+        original(json!("HDAUDIO\\X"), json!([4, 0, 0, 0])),
+        off.clone()
+    )
+    .is_err());
+    assert!(check(original(json!(NVIDIA_AUDIO), json!([4])), off).is_err());
+    assert!(check(on.clone(), on).is_err());
+
+    assert_eq!(
+        hd_audio_instance(r"{1}.HDAUDIO\FUNC_01&VEN_10DE\5&1"),
+        Some(r"HDAUDIO\FUNC_01&VEN_10DE\5&1")
+    );
+    assert_eq!(
+        hd_audio_instance(r"{1}.USB\VID_0ECB&PID_2069&MI_00\8&2"),
+        None
+    );
+}
+
+#[test]
+fn intel_reporting_stops_helpers_first() {
+    let written: Vec<Value> = operations_for(&[tweak("intel-usage-off")], &full())
+        .unwrap()
+        .iter()
+        .map(|o| o["name"].clone())
+        .collect();
+    assert_eq!(
+        written,
+        [
+            "Intel(R) SUR QC SAM",
+            "USER_ESRV_SVC_QUEENCREEK",
+            "SystemUsageReportSvc_QUEENCREEK",
+            "ESRV_SVC_QUEENCREEK"
+        ]
+    );
 }

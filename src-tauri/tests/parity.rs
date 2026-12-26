@@ -39,6 +39,10 @@ fn context(case: &Value) -> &'static Value {
 ///   power and sleep button reads.
 /// - ethernet-optimization, wifi-scan-spikes, network-suite-off, and
 ///   bluetooth-stereo added names to the fixed keyword and service lists.
+/// - wifi-5ghz and intel-usage-off added names to the same lists, and wifi-uapsd
+///   the name Intel drivers really use (uAPSDSupport). The old name still works.
+/// - x3d-balanced reads the Balanced plan too, so it can be applied with other
+///   power switches.
 const MOVED_TO_RECOVERY: [&str; 1] = ["windowed-vrr"];
 const ADDED_POWER_READS: [&str; 6] = [
     "93b8b6dc-0698-4d1c-9ee4-0644e900c85d",
@@ -48,7 +52,8 @@ const ADDED_POWER_READS: [&str; 6] = [
     "7648efa3-dd9c-4e3e-b566-50f929386280",
     "96996bc0-ad50-47ec-923b-6f41874dd9eb",
 ];
-const ADDED_LIST_NAMES: [&str; 10] = [
+const ADDED_PLAN: &str = ",'381b4222-f694-41f0-9685-ff5bb260df2e'";
+const ADDED_LIST_NAMES: [&str; 16] = [
     "EEELinkAdvertisement",
     "BgScanGlobalBlocking",
     "BTAGService",
@@ -59,6 +64,12 @@ const ADDED_LIST_NAMES: [&str; 10] = [
     "Intel Connectivity Network Service",
     "SmartByte Analytics Service",
     "SmartByte Network Service x64",
+    "uAPSDSupport",
+    "RoamingPreferredBandType",
+    "Intel(R) SUR QC SAM",
+    "USER_ESRV_SVC_QUEENCREEK",
+    "SystemUsageReportSvc_QUEENCREEK",
+    "ESRV_SVC_QUEENCREEK",
 ];
 
 /// Removes the names added to quoted lists since the fixtures were recorded.
@@ -266,7 +277,8 @@ fn security_states_match() {
 fn static_scripts_match() {
     let s = &FIXTURES["scripts"];
     let lines = |text: &str| text.lines().map(String::from).collect::<Vec<_>>();
-    let current: Vec<String> = lines(&as_recorded(capabilities_script()))
+    assert_eq!(capabilities_script().matches(ADDED_PLAN).count(), 1);
+    let current: Vec<String> = lines(&as_recorded(capabilities_script().replace(ADDED_PLAN, "")))
         .into_iter()
         .filter(|l| !ADDED_POWER_READS.iter().any(|g| l.contains(g)))
         .collect();

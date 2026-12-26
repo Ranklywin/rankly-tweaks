@@ -120,8 +120,13 @@ pub fn read_operations_with(
             .as_array()
             .filter(|r| r.len() == list.len())
             .ok_or("Windows returned an incomplete settings snapshot.")?;
-        for ((i, _), value) in windows.iter().zip(read) {
+        for ((i, o), value) in windows.iter().zip(read) {
             out[*i] = value.clone();
+            // Sound devices are saved by hardware name, not only by their number.
+            if get_str(o, "device").is_some() {
+                let path = get_str(o, "path").unwrap_or_default();
+                out[*i]["device"] = json!(crate::support::audio_device(path));
+            }
         }
     }
     if !nvidia.is_empty() {
@@ -362,6 +367,12 @@ impl Adapter for WindowsAdapter {
         match get_str(operation, "type")? {
             "service" => (!crate::support::service_installed(get_str(operation, "name")?))
                 .then_some("Software that was uninstalled since then was skipped."),
+            "registry" => {
+                let saved = get_str(operation, "device")?;
+                (crate::support::audio_device(get_str(operation, "path")?).as_deref()
+                    != Some(saved))
+                .then_some("A sound device that was removed since then was skipped.")
+            }
             "refresh-rate" => crate::display::unrestorable(
                 get_str(operation, "monitor")?,
                 u32::try_from(get(operation, "value")?.as_u64()?).ok()?,

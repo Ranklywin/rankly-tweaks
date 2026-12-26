@@ -1,5 +1,5 @@
 import { leanServices } from './aggressive.mjs';
-import { networkSuiteServices, bluetoothCallServices } from './optional-services.mjs';
+import { networkSuiteServices, bluetoothCallServices, intelUsageServices } from './optional-services.mjs';
 import { MEMORY_INTEGRITY_PATH } from './security-settings.mjs';
 import { legacyTweaks } from './legacy-tweaks.mjs';
 import { legacyV11Tweaks } from './legacy-v1.1-tweaks.mjs';
@@ -20,7 +20,7 @@ const NV_GAME_FILTERS=0x1075D972;
 const NV_REFRESH_OVERRIDE=0x0064B541;
 
 /** @typedef {{path:string,name:string,value:number|string|number[],kind:string,transform?:string}} RegistrySetting */
-/** @typedef {{id:string,name:string,category:string,icon:string,tag:string,impact:string,description:string,detail:string,tradeoff:string,restart:string,primary:boolean,aggressive?:boolean,source?:string,services?:string[],keyboardShortcuts?:readonly string[],wifiSetting?:{keyword:string,target:string},admin?:boolean,minBuild?:number,proOnly?:boolean,hardware?:string,operations?:RegistrySetting[],power?:string,requireAllPowerSettings?:boolean,powerSettings?:{subgroup:string,setting:string,value:number,hybrid?:boolean}[],networkSettings?:{keyword:string,value:string[],required?:boolean}[],nvidiaSettings?:{setting:number,value:number|string}[],refreshRate?:boolean}} Tweak */
+/** @typedef {{id:string,name:string,category:string,icon:string,tag:string,impact:string,description:string,detail:string,tradeoff:string,restart:string,primary:boolean,aggressive?:boolean,source?:string,services?:string[],keyboardShortcuts?:readonly string[],wifiSetting?:{keyword:string,target:string,otherKeywords?:readonly string[],otherLabels?:readonly string[],from?:readonly string[]},admin?:boolean,minBuild?:number,proOnly?:boolean,hardware?:string,operations?:RegistrySetting[],power?:string,requireAllPowerSettings?:boolean,powerSettings?:{subgroup:string,setting:string,value:number,hybrid?:boolean}[],networkSettings?:{keyword:string,value:string[],required?:boolean}[],nvidiaSettings?:{setting:number,value:number|string}[],refreshRate?:boolean,audioIdle?:boolean}} Tweak */
 /** @type {Tweak[]} */
 export const tweaks = [
   {
@@ -53,7 +53,15 @@ export const tweaks = [
     description:'Switch Windows to its High performance power plan.',
     detail:'Switches to the High performance plan, including its battery settings.',
     tradeoff:'May increase heat, fan noise, and battery use.',
-    restart:'Instant', primary:true, power:'8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c',
+    restart:'Instant', primary:true, hardware:'non-dual-x3d', power:'8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c',
+  },
+  {
+    id:'x3d-balanced',name:'Ryzen X3D power plan',category:'CPU & power',icon:'Cpu',tag:'Ryzen 9 X3D',impact:'FPS',
+    description:'Use the power plan AMD needs to keep games on the cores with extra cache.',
+    detail:'Switches Windows to the Balanced plan. On 12- and 16-core X3D processors, only half of the cores have the extra cache. AMD\'s driver parks the other half while you play, and that needs Balanced. Gamers Nexus warns that games can lose 10% or more when parking does not work.',
+    tradeoff:'Only for the 7900X3D, 7950X3D, 9900X3D, 9950X3D, 7945HX3D, and 9955HX3D. No change if you already use Balanced. Also needs Game Mode, an up-to-date Xbox Game Bar, and the AMD chipset driver.',
+    restart:'Restart game',primary:true,hardware:'dual-x3d',power:'381b4222-f694-41f0-9685-ff5bb260df2e',
+    source:'https://gamersnexus.net/cpus/amd-ryzen-9-9950x-cpu-review-benchmarks-vs-7950x-9700x-14900k-more',
   },
   {
     id:'mouse-acceleration', name:'Raw mouse feel', category:'Input', icon:'MousePointer2', tag:'Optional', impact:'Input',
@@ -300,6 +308,14 @@ export const tweaks = [
     source:'https://www.intel.com/content/www/us/en/support/articles/000005585/wireless/legacy-intel-wireless-products.html',
   },
   {
+    id:'wifi-5ghz',name:'Prefer 5 GHz Wi-Fi',category:'Network',icon:'Router',tag:'Intel Wi-Fi',impact:'Ping stability',
+    description:'Move your PC off crowded 2.4 GHz Wi-Fi when your router also offers 5 GHz.',
+    detail:'Sets Preferred Band to 5 GHz in the Intel driver. 2.4 GHz is shared with neighbors, Bluetooth headsets, and controllers, which can cause lag spikes. Offered only while you are on 2.4 GHz and Rankly finds a strong 5 GHz signal from the same network.',
+    tradeoff:'A preference, not a lock: the driver can still choose 2.4 GHz. 5 GHz has a shorter range, so restore this if your connection gets worse. Ethernet is unaffected. Restart to activate or restore; Rankly leaves the live connection running.',
+    restart:'Restart PC',primary:true,admin:true,minBuild:10240,hardware:'wifi-band',wifiSetting:wifiControls['wifi-5ghz'],
+    source:'https://www.intel.com/content/www/us/en/support/articles/000005585/wireless/legacy-intel-wireless-products.html',
+  },
+  {
     id:'network-suite-off',name:'Killer and SmartByte off',category:'Network',icon:'Router',tag:'Troubleshooting',impact:'Lag & packet loss',
     description:'Try this for lag, packet loss, or slow uploads on PCs with a preinstalled network booster.',
     detail:'Stops the background traffic managers in Killer, Intel Connectivity Performance Suite, and Dell SmartByte. Riot and Intel both suggest stopping the Killer service for connection or CPU problems. Your network driver keeps working.',
@@ -343,6 +359,14 @@ export const tweaks = [
     source:'https://learn.microsoft.com/en-us/windows-hardware/drivers/bluetooth/bluetooth-classic-audio',
   },
   {
+    id:'monitor-sound-awake',name:'Monitor and TV sound fix',category:'Gaming',icon:'SlidersHorizontal',tag:'HDMI / DisplayPort',impact:'Game audio',
+    description:'Stop the start of a sound being cut off after a few quiet seconds.',
+    detail:'Some graphics and PC audio drivers put the sound output to sleep after a few silent seconds; NVIDIA waits 4. Waking it can clip the next sound, such as a voice chat ping. This turns that timer off while plugged in.',
+    tradeoff:'For speakers or headphones connected through a monitor, TV, or PC audio jack. Not for USB or Bluetooth headsets. Uses a little more power. A graphics driver update can turn the timer back on. A TV that sleeps by itself can still clip. Not an FPS boost.',
+    restart:'Restart PC',primary:true,admin:true,hardware:'audio-idle',audioIdle:true,
+    source:'https://learn.microsoft.com/en-us/windows-hardware/drivers/audio/audio-device-class-inactivity-timer-implementation',
+  },
+  {
     id:'hdd-readiness',name:'Keep game drives ready',category:'CPU & power',icon:'HardDrive',tag:'Hard drives',impact:'Drive readiness',
     description:'Stop idle hard drives from spinning down while plugged in.',detail:'Disables the idle disk power-off timer on PCs with a detected mechanical drive.',
     tradeoff:'Mechanical drives stay spinning and use more power. This provides no SSD speed boost.',restart:'Instant',primary:true,admin:true,hardware:'hdd',powerSettings:powerControls['hdd-readiness'],
@@ -351,6 +375,14 @@ export const tweaks = [
     id:'lean-services',name:'Lean Windows services',category:'Windows',icon:'Layers',tag:'Aggressive',impact:'Background CPU & disk',
     description:'Stop search indexing, app preloading, and diagnostic telemetry.',detail:'Stops and disables Windows Search, SysMain, and Connected User Experiences and Telemetry when installed.',
     tradeoff:'File and Outlook searches can slow down, apps may start slower, and background diagnostics are reduced. Stays disabled until restored.',restart:'Instant',primary:true,admin:true,aggressive:true,services:[...leanServices],
+  },
+  {
+    id:'intel-usage-off',name:'Intel usage reporting off',category:'Windows',icon:'Layers',tag:'Troubleshooting',impact:'Background CPU',
+    description:'Stop Intel\'s background data collector, which uses a lot of CPU on some PCs.',
+    detail:'Stops the System Usage Report services of the Intel Computing Improvement Program, an optional extra that some Intel driver tools install. Your Intel drivers keep working.',
+    tradeoff:'Little or no gain if the collector is idle on your PC. Intel updates can turn it back on. Uninstalling Intel Computing Improvement Program in Windows does the same permanently.',
+    restart:'Instant',primary:true,admin:true,hardware:'intel-usage',services:[...intelUsageServices],
+    source:'https://www.intel.com/content/www/us/en/support/articles/000038259/software/software-applications.html',
   },
   {
     id:'browser-background',name:'Browser background control',category:'Windows',icon:'PanelsTopLeft',tag:'Aggressive',impact:'Background apps',
